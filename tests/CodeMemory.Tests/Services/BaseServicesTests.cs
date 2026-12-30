@@ -6,6 +6,8 @@ namespace CodeMemory.Tests.Services;
 
 public abstract class BaseServicesTests
 {
+    readonly Dictionary<string, InMemoriVectorStore> storesByPath = new();
+
     protected (string, string) GetTempDbPath()
     {
         var dir = Path.Combine(Path.GetTempPath(), "CodeMemoryTests", Guid.NewGuid().ToString());
@@ -15,9 +17,15 @@ public abstract class BaseServicesTests
 
     protected IStorageService CreateStorage(string repoRoot, string dbPath)
     {
-        _ = dbPath; // in-memory storage; path kept for test signature compatibility
+        // In-memory store (no on-disk persistence in this repo's test harness).
+        // Reuse the same store per dbPath so multi-instance tests exercise the same backing store.
+        if (!storesByPath.TryGetValue(dbPath, out var store))
+        {
+            store = new InMemoriVectorStore();
+            storesByPath[dbPath] = store;
+        }
+
         var logger = NullLogger<StorageService>.Instance;
-        var store = new InMemoriVectorStore();
         return new StorageService(repoRoot, logger, store);
     }
 }

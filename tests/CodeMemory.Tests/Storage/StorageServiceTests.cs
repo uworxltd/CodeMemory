@@ -460,7 +460,8 @@ public sealed class StorageServiceTests : BaseServicesTests
 
         Assert.That(results, Has.Count.EqualTo(2));
         Assert.That(results[0].Chunk.Id, Is.EqualTo("near"));
-        Assert.That(results[0].Score, Is.LessThan(results[1].Score));
+        // InMemoriVectorStore uses cosine similarity: higher score = more similar.
+        Assert.That(results[0].Score, Is.GreaterThan(results[1].Score));
         Assert.That(results[0].Chunk.Content, Is.EqualTo("near match"));
     }
 
@@ -491,6 +492,7 @@ public sealed class StorageServiceTests : BaseServicesTests
         await storage.StoreChunksAsync(chunks);
 
         var query = new float[TestConstants.EmbeddingDimension];
+        query[0] = 1.0f; // non-zero query (zero vectors produce undefined cosine similarity)
         var results = await storage.SearchChunksAsync(query.AsMemory(), top: 3);
         Assert.That(results, Has.Count.EqualTo(3));
     }
