@@ -1,0 +1,30 @@
+<Solution>
+  <Folder Name="/.github/" />
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/cd.yml" />
+    <File Path=".github/workflows/ci.yml" />
+  </Folder>
+  <Folder Name="/docs/">
+    <File Path="docs/TASKS-TEMPLATE.md" />
+  </Folder>
+  <Folder Name="/docs/adr/">
+    <File Path="docs/adr/Library-Embeddings-01.md" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".mcp.json" />
+    <File Path="AGENTS.md" />
+    <File Path="ARCHITECTURE.md" />
+    <File Path="GETTING-STARTED.md" />
+    <File Path="opencode.json" />
+    <File Path="README.md" />
+    <File Path="RELEASING.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/CodeMemory.Mcp/CodeMemory.Mcp.csproj" />
+    <Project Path="src/CodeMemory/CodeMemory.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CodeMemory.Probes/CodeMemory.Probes.csproj" />
+    <Project Path="tests/CodeMemory.Tests/CodeMemory.Tests.csproj" />
+  </Folder>
+</Solution>
