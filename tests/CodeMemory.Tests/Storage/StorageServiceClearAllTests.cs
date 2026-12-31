@@ -1,5 +1,5 @@
-using CodeMemory.Storage;
 using CodeMemory.Mcp.Storage;
+using CodeMemory.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Storage;

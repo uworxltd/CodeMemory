@@ -2,10 +2,10 @@ using CodeMemory.Indexing;
 using CodeMemory.Indexing.Chunking;
 using CodeMemory.Indexing.Extraction;
 using CodeMemory.Indexing.Parsing;
+using CodeMemory.Mcp.Storage;
 using CodeMemory.Services;
 using CodeMemory.Services.Architecture;
 using CodeMemory.Storage;
-using CodeMemory.Mcp.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Services;
