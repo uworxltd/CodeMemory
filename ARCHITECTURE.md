@@ -257,7 +257,7 @@ A future durable store, if one is ever added, would use `CommunityToolkit.Vector
 The STDIO host keeps both defaults in-repo so the library stays on the `VectorData` and `IEmbeddingGenerator` abstractions:
 
 1. **`NgramEmbeddingGenerator`** (`CodeMemory.Mcp.Embeddings`) — character n-gram hashing with random projection. Works fully offline: no API keys, no model downloads, no network calls. Embeddings are deterministic and L2-normalized.
-2. **`InMemoryVectorStore`** (`CodeMemory.Mcp.Storage`) — zero-configuration vector storage. No database setup, no native binaries, no connection strings. Data is ephemeral (lost on restart), which is fine for agent sessions and CI. Embeddings are stored as the host's `T`; STDIO uses `BFloat16` and widens on read and search.
+2. **`InMemoryVectorStore`** (`CodeMemory.Mcp.Storage`) — zero-configuration vector storage. No database setup, no native binaries, no connection strings. Data is ephemeral (lost on restart), which is fine for agent sessions and CI. Embeddings are stored as the host's `T`; STDIO uses `BFloat16`, drops the low 16 bits on write, and shifts them back on read and search.
 
 Neither type is part of the `CodeMemory` library. The MCP composition root is the only production registration.
 

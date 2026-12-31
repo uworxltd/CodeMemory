@@ -8,6 +8,7 @@ using System.Numerics.Tensors;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text;
 
 namespace CodeMemory.Mcp.Storage;
@@ -550,6 +551,8 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         var copy = new float[dimension];
         if (typeof(T) == typeof(float))
             MemoryMarshal.Cast<T, float>(buffer.AsSpan(slot * dimension, dimension)).CopyTo(copy);
+        else if (typeof(T) == typeof(BFloat16))
+            BFloat16Bits.Widen(MemoryMarshal.Cast<T, BFloat16>(buffer.AsSpan(slot * dimension, dimension)), copy);
         else
         {
             var source = buffer.AsSpan(slot * dimension, dimension);
@@ -829,7 +832,6 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
 
         void scoreRows(Span<float> widened)
         {
-            var widen = typeof(T) != typeof(float);
             foreach (var (record, slot) in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -837,11 +839,17 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                 double score;
                 try
                 {
-                    if (!widen)
+                    if (typeof(T) == typeof(float))
                         score = TensorPrimitives.CosineSimilarity(queryVector.Span, MemoryMarshal.Cast<T, float>(row));
+                    else if (typeof(T) == typeof(BFloat16))
+                    {
+                        BFloat16Bits.Widen(MemoryMarshal.Cast<T, BFloat16>(row), widened);
+                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
+                    }
                     else
                     {
-                        widenToFloat(row, widened);
+                        for (var i = 0; i < row.Length; i++)
+                            widened[i] = float.CreateTruncating(row[i]);
                         score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
                     }
                 }
@@ -856,12 +864,6 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                 scored.Add((record, score));
             }
         }
-    }
-
-    static void widenToFloat(ReadOnlySpan<T> source, Span<float> dest)
-    {
-        for (var i = 0; i < source.Length; i++)
-            dest[i] = float.CreateTruncating(source[i]);
     }
 
     List<VectorSearchResult<TRecord>> searchText(
@@ -1071,10 +1073,30 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
 
 file static class BFloat16Bits
 {
-    // Drops the low 16 bits. Not the BCL round-to-even cast.
+    // Narrowing drops the low 16 bits. Search must not run in BFloat16.
     internal static BFloat16 Narrow(float value)
     {
         var bits = (ushort)(BitConverter.SingleToUInt32Bits(value) >> 16);
         return BitConverter.Int16BitsToBFloat16((short)bits);
+    }
+
+    internal static void Widen(ReadOnlySpan<BFloat16> source, Span<float> dest)
+    {
+        var bits = MemoryMarshal.Cast<BFloat16, ushort>(source);
+        var i = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var limit = bits.Length & ~7;
+            for (; i < limit; i += 8)
+            {
+                var packed = Vector128.Create(bits.Slice(i, 8));
+                (Vector128<uint> lo, Vector128<uint> hi) = Vector128.Widen(packed);
+                Vector128.ShiftLeft(lo, 16).AsSingle().CopyTo(dest.Slice(i, 4));
+                Vector128.ShiftLeft(hi, 16).AsSingle().CopyTo(dest.Slice(i + 4, 4));
+            }
+        }
+
+        for (; i < bits.Length; i++)
+            dest[i] = BitConverter.UInt32BitsToSingle((uint)bits[i] << 16);
     }
 }
