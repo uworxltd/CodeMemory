@@ -89,7 +89,7 @@ public sealed class InMemoryVectorStoreLayoutTests
     }
 
     [Test]
-    public async Task GetAsync_BFloat16Store_MatchesBclCastNotOriginalLowBits()
+    public async Task GetAsync_BFloat16Store_DropsLow16BitsNotBclCast()
     {
         var store = new InMemoryVectorStore<BFloat16>();
         var collection = store.GetCollection<string, ChunkRecord>("chunks");
@@ -105,11 +105,11 @@ public sealed class InMemoryVectorStoreLayoutTests
         var got = await collection.GetAsync("a");
         Assert.That(got, Is.Not.Null);
         var actual = got!.Embedding!.Value.ToArray();
-        var expected = Widened(original);
-        for (var i = 0; i < original.Length; i++)
-            Assert.That(BFloat16.CreateTruncating(original[i]), Is.EqualTo((BFloat16)original[i]));
-
-        Assert.That(actual, Is.EqualTo(expected));
+        var midpoint = original[3];
+        Assert.That(Truncated(midpoint), Is.Not.EqualTo((float)(BFloat16)midpoint));
+        Assert.That(actual, Is.EqualTo(Widened(original)));
+        Assert.That(actual[3], Is.EqualTo(Truncated(midpoint)));
+        Assert.That(actual[3], Is.Not.EqualTo((float)(BFloat16)midpoint));
         Assert.That(actual, Is.Not.EqualTo(original));
     }
 
@@ -126,8 +126,8 @@ public sealed class InMemoryVectorStoreLayoutTests
         var actual = got!.Embedding!.Value.Span;
         Assert.That(float.IsFinite(actual[0]), Is.True);
         Assert.That(float.IsFinite(actual[1]), Is.True);
-        Assert.That(actual[0], Is.EqualTo((float)(BFloat16)original[0]));
-        Assert.That(actual[1], Is.EqualTo((float)(BFloat16)original[1]));
+        Assert.That(actual[0], Is.EqualTo(Truncated(original[0])));
+        Assert.That(actual[1], Is.EqualTo(Truncated(original[1])));
         Assert.That(float.IsFinite((float)(Half)original[0]), Is.False);
     }
 
@@ -269,11 +269,17 @@ public sealed class InMemoryVectorStoreLayoutTests
         return ids;
     }
 
+    static float Truncated(float value)
+    {
+        var bits = (ushort)(BitConverter.SingleToUInt32Bits(value) >> 16);
+        return BitConverter.UInt32BitsToSingle((uint)bits << 16);
+    }
+
     static float[] Widened(float[] original)
     {
         var widened = new float[original.Length];
         for (var i = 0; i < original.Length; i++)
-            widened[i] = (float)(BFloat16)original[i];
+            widened[i] = Truncated(original[i]);
         return widened;
     }
 

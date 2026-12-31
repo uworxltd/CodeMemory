@@ -464,6 +464,12 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         var dest = buffer.AsSpan(slot * dimension, dimension);
         if (typeof(T) == typeof(float))
             source.Span.CopyTo(MemoryMarshal.Cast<T, float>(dest));
+        else if (typeof(T) == typeof(BFloat16))
+        {
+            var narrow = MemoryMarshal.Cast<T, BFloat16>(dest);
+            for (var i = 0; i < source.Length; i++)
+                narrow[i] = BFloat16Bits.Narrow(source.Span[i]);
+        }
         else
         {
             for (var i = 0; i < source.Length; i++)
@@ -852,7 +858,6 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         }
     }
 
-    // Matches the BCL cast (BFloat16)float. Search must not run in BFloat16.
     static void widenToFloat(ReadOnlySpan<T> source, Span<float> dest)
     {
         for (var i = 0; i < source.Length; i++)
@@ -1061,5 +1066,15 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         }
 
         return terms;
+    }
+}
+
+file static class BFloat16Bits
+{
+    // Drops the low 16 bits. Not the BCL round-to-even cast.
+    internal static BFloat16 Narrow(float value)
+    {
+        var bits = (ushort)(BitConverter.SingleToUInt32Bits(value) >> 16);
+        return BitConverter.Int16BitsToBFloat16((short)bits);
     }
 }
