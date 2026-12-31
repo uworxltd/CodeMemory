@@ -131,6 +131,8 @@ jobs:
 
 Request the API key immediately before push (keys last 1 hour and are single-use). `contents: read` is enough; this workflow does not create a GitHub Release.
 
+Pass `-p:Version` on build and pack, not only `-p:PackageVersion` at pack time. Pack runs `--no-build`, so a package-only override would publish a nuspec version that does not match the already-compiled assembly version. The csproj `<Version>` stays the local fallback.
+
 Login user is hardcoded `khurram-uworx`, matching Nivara. Do not add a `NUGET_USER` secret.
 
 Register `nuget.yml` in `CodeMemory.slnx` next to the other workflow files.

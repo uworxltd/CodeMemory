@@ -37,13 +37,13 @@ jobs:
       run: dotnet restore
 
     - name: Build
-      run: dotnet build --no-restore --configuration Release -p:GeneratePackageOnBuild=false
+      run: dotnet build --no-restore --configuration Release -p:Version=${{ env.VERSION }} -p:GeneratePackageOnBuild=false
 
     - name: Test
       run: dotnet test --no-build --configuration Release --verbosity normal --filter "Category!=Integration"
 
     - name: Pack CodeMemory
-      run: dotnet pack src/CodeMemory/CodeMemory.csproj --no-build --configuration Release -p:PackageVersion=${{ env.VERSION }} -o ./artifacts
+      run: dotnet pack src/CodeMemory/CodeMemory.csproj --no-build --configuration Release -p:Version=${{ env.VERSION }} -p:PackageVersion=${{ env.VERSION }} -o ./artifacts
 
     - name: Verify package contents
       run: |
