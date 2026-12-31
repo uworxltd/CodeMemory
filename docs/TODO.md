@@ -65,4 +65,8 @@ Fix commits are additive. Do not amend.
 
 ## Grounding
 
-Filled in after the plan commit, before implementation (Resistance G1).
+Resistance G1. Microsoft Learn [.NET formatting options](https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/dotnet-formatting-options): using order is `dotnet_sort_system_directives_first` and `dotnet_separate_import_directive_groups`, applied by IDE0055 / `dotnet format style`, not by `dotnet format whitespace`. Default is System directives first, groups not separated. IDE0065 is placement inside or outside the namespace, not sort order.
+
+The using commit already on this branch sorts `CodeMemory.Mcp` before `CodeMemory.Storage` and leaves `System` ungrouped at the end. That is `dotnet_sort_system_directives_first = false` and `dotnet_separate_import_directive_groups = false`. Use those values so the rule matches the sort the IDE already applied. Do not run a full style format; organize usings only.
+
+Code-memory: `SearchAsync` on the in-memory collection is the scan that holds `sync`. Callers are `StorageService.SearchChunksAsync` and `SqlQueryService.queryVectorAsync`. Scores stay `TensorPrimitives.CosineSimilarity` on a float slice. No new decision beyond the import-order values above, which follow the committed sort. Waiting on human clearance before implementation.
