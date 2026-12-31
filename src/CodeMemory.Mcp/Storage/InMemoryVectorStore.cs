@@ -54,18 +54,6 @@ file static class VectorStoreSchema
 
         return result;
     }
-
-    public static IReadOnlyList<PropertyInfo> GetDataProperties<TRecord>()
-    {
-        var type = typeof(TRecord);
-        var result = new List<PropertyInfo>();
-
-        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            if (prop.GetCustomAttribute<VectorStoreDataAttribute>() is not null)
-                result.Add(prop);
-
-        return result;
-    }
 }
 
 /// <summary>
