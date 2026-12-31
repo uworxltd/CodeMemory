@@ -1,4 +1,5 @@
 using Microsoft.Extensions.VectorData;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
@@ -7,6 +8,7 @@ using System.Numerics.Tensors;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text;
 
 namespace CodeMemory.Mcp.Storage;
@@ -463,6 +465,12 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         var dest = buffer.AsSpan(slot * dimension, dimension);
         if (typeof(T) == typeof(float))
             source.Span.CopyTo(MemoryMarshal.Cast<T, float>(dest));
+        else if (typeof(T) == typeof(BFloat16))
+        {
+            var narrow = MemoryMarshal.Cast<T, BFloat16>(dest);
+            for (var i = 0; i < source.Length; i++)
+                narrow[i] = BFloat16Bits.Narrow(source.Span[i]);
+        }
         else
         {
             for (var i = 0; i < source.Length; i++)
@@ -543,6 +551,8 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         var copy = new float[dimension];
         if (typeof(T) == typeof(float))
             MemoryMarshal.Cast<T, float>(buffer.AsSpan(slot * dimension, dimension)).CopyTo(copy);
+        else if (typeof(T) == typeof(BFloat16))
+            BFloat16Bits.Widen(MemoryMarshal.Cast<T, BFloat16>(buffer.AsSpan(slot * dimension, dimension)), copy);
         else
         {
             var source = buffer.AsSpan(slot * dimension, dimension);
@@ -751,12 +761,6 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         if (top <= 0)
             return [];
 
-        // Buffer is generic so the host can close T. TensorPrimitives on Half or BFloat16 is a scalar
-        // loop, so this issue scores only float slices and throws for every other element type.
-        if (typeof(T) != typeof(float))
-            throw new NotSupportedException(
-                "Vector search for this element type is not implemented. Widen stored values to float before TensorPrimitives.CosineSimilarity.");
-
         if (searchValue is ReadOnlyMemory<float> queryVector)
             return searchVectors(queryVector, top, options, cancellationToken);
 
@@ -805,28 +809,54 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         }
 
         var scored = new List<(TRecord Record, double Score)>();
-        foreach (var (record, slot) in candidates)
+        const int stackWidenDimensions = 1536;
+        if (typeof(T) == typeof(float))
+            scoreRows(default);
+        else if (dim <= stackWidenDimensions)
+            scoreRows(stackalloc float[dim]);
+        else
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var slice = MemoryMarshal.Cast<T, float>(snapshot.AsSpan(slot * dim, dim));
-            double score;
+            var rented = ArrayPool<float>.Shared.Rent(dim);
             try
             {
-                score = TensorPrimitives.CosineSimilarity(queryVector.Span, slice);
+                scoreRows(rented.AsSpan(0, dim));
             }
-            catch
+            finally
             {
-                continue;
+                ArrayPool<float>.Shared.Return(rented);
             }
-
-            if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
-                continue;
-
-            scored.Add((record, score));
         }
 
         scored.Sort((a, b) => b.Score.CompareTo(a.Score));
         return take(scored, skip, top, cancellationToken);
+
+        void scoreRows(Span<float> widened)
+        {
+            foreach (var (record, slot) in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var row = snapshot.AsSpan(slot * dim, dim);
+                double score;
+                if (typeof(T) == typeof(float))
+                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, MemoryMarshal.Cast<T, float>(row));
+                else if (typeof(T) == typeof(BFloat16))
+                {
+                    BFloat16Bits.Widen(MemoryMarshal.Cast<T, BFloat16>(row), widened);
+                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
+                }
+                else
+                {
+                    for (var i = 0; i < row.Length; i++)
+                        widened[i] = float.CreateTruncating(row[i]);
+                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
+                }
+
+                if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
+                    continue;
+
+                scored.Add((record, score));
+            }
+        }
     }
 
     List<VectorSearchResult<TRecord>> searchText(
@@ -1031,5 +1061,35 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         }
 
         return terms;
+    }
+}
+
+file static class BFloat16Bits
+{
+    // Narrowing drops the low 16 bits. Search must not run in BFloat16.
+    internal static BFloat16 Narrow(float value)
+    {
+        var bits = (ushort)(BitConverter.SingleToUInt32Bits(value) >> 16);
+        return BitConverter.Int16BitsToBFloat16((short)bits);
+    }
+
+    internal static void Widen(ReadOnlySpan<BFloat16> source, Span<float> dest)
+    {
+        var bits = MemoryMarshal.Cast<BFloat16, ushort>(source);
+        var i = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var limit = bits.Length & ~7;
+            for (; i < limit; i += 8)
+            {
+                var packed = Vector128.Create(bits.Slice(i, 8));
+                (Vector128<uint> lo, Vector128<uint> hi) = Vector128.Widen(packed);
+                Vector128.ShiftLeft(lo, 16).AsSingle().CopyTo(dest.Slice(i, 4));
+                Vector128.ShiftLeft(hi, 16).AsSingle().CopyTo(dest.Slice(i + 4, 4));
+            }
+        }
+
+        for (; i < bits.Length; i++)
+            dest[i] = BitConverter.UInt32BitsToSingle((uint)bits[i] << 16);
     }
 }

@@ -3,6 +3,7 @@ using CodeMemory.Mcp.SqlQuery;
 using CodeMemory.Mcp.Storage;
 using CodeMemory.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Numerics;
 
 namespace CodeMemory.Tests.Services.Query;
 
@@ -1556,6 +1557,34 @@ public sealed class SqlQueryServiceTests
         Assert.That(result.Success, Is.True);
         Assert.That(result.RowCount, Is.EqualTo(0));
         Assert.That(result.Rows, Is.Empty);
+    }
+
+    [Test]
+    public async Task VectorSearch_BFloat16Store_ReturnsScore()
+    {
+        var store = new InMemoryVectorStore<BFloat16>();
+        var registry = new CollectionRegistry();
+        var embeddingGenerator = new NgramEmbeddingGenerator();
+        var service = new SqlQueryService(registry, embeddingGenerator, NullLogger<SqlQueryService>.Instance, new TableSchemaProvider());
+        var coll = store.GetCollection<string, ChunkRecord>("chunks");
+        var embedding = await embeddingGenerator.GenerateAsync(["authentication service"]);
+        await coll.UpsertAsync(new ChunkRecord
+        {
+            Id = "c:auth",
+            FilePath = "/src/Auth.cs",
+            Content = "public class AuthService handles authentication",
+            Language = "CSharp",
+            Embedding = embedding[0].Vector
+        });
+
+        var result = await service.ExecuteAsync(store,
+            "SELECT Id, Content FROM ChunkRecord WHERE Content LIKE '%authentication%' ORDER BY Similarity DESC");
+
+        Assert.That(result.Success, Is.True, result.Error);
+        Assert.That(result.RowCount, Is.EqualTo(1));
+        Assert.That(result.Rows![0]["Id"], Is.EqualTo("c:auth"));
+        Assert.That(result.Rows[0], Contains.Key("__score"));
+        Assert.That(result.Rows[0]["__score"], Is.Not.Null);
     }
 
     [Test]

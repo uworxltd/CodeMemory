@@ -17,6 +17,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using System.Numerics;
 using System.Reflection;
 
 var version = Assembly.GetExecutingAssembly()
@@ -91,7 +92,7 @@ else
 }
 
 // Storage
-builder.Services.AddCodeMemoryInMemoryStorage(repoRoot);
+builder.Services.AddCodeMemoryInMemoryStorage<BFloat16>(repoRoot);
 
 // Persistent git metric cache (file-backed, zero dependencies)
 builder.Services.AddSingleton<IGitMetricStore, JsonGitMetricStore>();
