@@ -57,7 +57,7 @@ public sealed class SemanticSearchService : ISemanticSearchService
         if (minimumSimilarity > 0)
         {
             results = results
-                .Where(r => r.Score <= 1.0 - minimumSimilarity)
+                .Where(r => r.Score >= minimumSimilarity)
                 .ToList();
         }
 

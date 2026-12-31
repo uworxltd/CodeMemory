@@ -96,7 +96,7 @@ public sealed class ChunkRecord
 
     // Dimension is overridden at runtime via VectorSchema.CreateChunkDefinition.
     // This attribute provides the compile-time default (1536) as a fallback.
-    [VectorStoreVector(1536, DistanceFunction = DistanceFunction.CosineDistance)]
+    [VectorStoreVector(1536, DistanceFunction = DistanceFunction.CosineSimilarity)]
     public ReadOnlyMemory<float>? Embedding { get; set; }
 }
 

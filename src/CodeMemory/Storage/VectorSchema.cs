@@ -20,7 +20,7 @@ public static class VectorSchema
                 new VectorStoreDataProperty("MetadataJson", typeof(string)) { StorageName = "metadata" },
                 new VectorStoreVectorProperty("Embedding", typeof(ReadOnlyMemory<float>), dimension)
                 {
-                    DistanceFunction = DistanceFunction.CosineDistance
+                    DistanceFunction = DistanceFunction.CosineSimilarity
                 }
             ]
         };
