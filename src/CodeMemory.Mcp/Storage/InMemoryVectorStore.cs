@@ -312,6 +312,8 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
     readonly object sync = new();
 
     T[] buffer = [];
+    int bufferGeneration;
+    int publishedGeneration = -1;
     int dimension;
     int nextSlot;
     int liveSlots;
@@ -449,6 +451,15 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                 $"Embedding length {source.Length} does not match collection dimension {dimension}.");
 
         var slot = existingSlot >= 0 ? existingSlot : allocateSlot();
+        // A search publishes the current array. Copy before an in-place write so that search keeps a stable buffer.
+        if (bufferGeneration == publishedGeneration && buffer.Length > 0)
+        {
+            var stable = new T[buffer.Length];
+            buffer.AsSpan().CopyTo(stable);
+            buffer = stable;
+            bufferGeneration++;
+        }
+
         var dest = buffer.AsSpan(slot * dimension, dimension);
         if (typeof(T) == typeof(float))
             source.Span.CopyTo(MemoryMarshal.Cast<T, float>(dest));
@@ -491,6 +502,7 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         var next = new T[newLen];
         buffer.AsSpan().CopyTo(next);
         buffer = next;
+        bufferGeneration++;
     }
 
     TRecord materialize(TKey key, StoredRow row)
@@ -762,16 +774,22 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         VectorSearchOptions<TRecord>? options,
         CancellationToken cancellationToken)
     {
+        var filterFunc = options?.Filter?.Compile();
+        var scoreThreshold = options?.ScoreThreshold;
+        var skip = options?.Skip ?? 0;
+        T[] snapshot;
+        int dim;
+        List<(TRecord Record, int Slot)> candidates;
+
         lock (sync)
         {
             if (RecordLayout<TRecord>.Vector is null || dimension == 0 || queryVector.Length == 0 || queryVector.Length != dimension)
                 return [];
 
-            var filterFunc = options?.Filter?.Compile();
-            var scoreThreshold = options?.ScoreThreshold;
-            var skip = options?.Skip ?? 0;
-            var scored = new List<(TRecord Record, double Score)>();
-
+            publishedGeneration = bufferGeneration;
+            snapshot = buffer;
+            dim = dimension;
+            candidates = [];
             foreach (var (key, row) in records)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -782,26 +800,33 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                 if (filterFunc is not null && !filterFunc(record))
                     continue;
 
-                var slice = MemoryMarshal.Cast<T, float>(buffer.AsSpan(row.EmbeddingSlot * dimension, dimension));
-                double score;
-                try
-                {
-                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, slice);
-                }
-                catch
-                {
-                    continue;
-                }
+                candidates.Add((record, row.EmbeddingSlot));
+            }
+        }
 
-                if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
-                    continue;
-
-                scored.Add((record, score));
+        var scored = new List<(TRecord Record, double Score)>();
+        foreach (var (record, slot) in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var slice = MemoryMarshal.Cast<T, float>(snapshot.AsSpan(slot * dim, dim));
+            double score;
+            try
+            {
+                score = TensorPrimitives.CosineSimilarity(queryVector.Span, slice);
+            }
+            catch
+            {
+                continue;
             }
 
-            scored.Sort((a, b) => b.Score.CompareTo(a.Score));
-            return take(scored, skip, top, cancellationToken);
+            if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
+                continue;
+
+            scored.Add((record, score));
         }
+
+        scored.Sort((a, b) => b.Score.CompareTo(a.Score));
+        return take(scored, skip, top, cancellationToken);
     }
 
     List<VectorSearchResult<TRecord>> searchText(
@@ -818,13 +843,14 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         if (textProperties.Count == 0)
             return [];
 
+        var filterFunc = options?.Filter?.Compile();
+        var scoreThreshold = options?.ScoreThreshold;
+        var skip = options?.Skip ?? 0;
+        List<TRecord> candidates;
+
         lock (sync)
         {
-            var filterFunc = options?.Filter?.Compile();
-            var scoreThreshold = options?.ScoreThreshold;
-            var skip = options?.Skip ?? 0;
-            var scored = new List<(TRecord Record, double Score)>();
-
+            candidates = [];
             foreach (var (key, row) in records)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -832,32 +858,39 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                 if (filterFunc is not null && !filterFunc(record))
                     continue;
 
-                double bestScore = 0;
-                foreach (var textProp in textProperties)
-                {
-                    var textValue = textProp.GetValue(record) as string;
-                    if (string.IsNullOrEmpty(textValue))
-                        continue;
+                candidates.Add(record);
+            }
+        }
 
-                    var contentTerms = Tokenize(textValue);
-                    if (contentTerms.Count == 0)
-                        continue;
-
-                    var overlap = queryTerms.Count(term => contentTerms.Contains(term));
-                    var lexicalScore = (double)overlap / queryTerms.Count;
-                    if (lexicalScore > bestScore)
-                        bestScore = lexicalScore;
-                }
-
-                if (bestScore <= 0 || (scoreThreshold.HasValue && bestScore < scoreThreshold.Value))
+        var scored = new List<(TRecord Record, double Score)>();
+        foreach (var record in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            double bestScore = 0;
+            foreach (var textProp in textProperties)
+            {
+                var textValue = textProp.GetValue(record) as string;
+                if (string.IsNullOrEmpty(textValue))
                     continue;
 
-                scored.Add((record, bestScore));
+                var contentTerms = Tokenize(textValue);
+                if (contentTerms.Count == 0)
+                    continue;
+
+                var overlap = queryTerms.Count(term => contentTerms.Contains(term));
+                var lexicalScore = (double)overlap / queryTerms.Count;
+                if (lexicalScore > bestScore)
+                    bestScore = lexicalScore;
             }
 
-            scored.Sort((a, b) => b.Score.CompareTo(a.Score));
-            return take(scored, skip, top, cancellationToken);
+            if (bestScore <= 0 || (scoreThreshold.HasValue && bestScore < scoreThreshold.Value))
+                continue;
+
+            scored.Add((record, bestScore));
         }
+
+        scored.Sort((a, b) => b.Score.CompareTo(a.Score));
+        return take(scored, skip, top, cancellationToken);
     }
 
     static List<PropertyInfo> textPropertiesOf()
@@ -962,6 +995,8 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
             pool.Clear();
 
         buffer = [];
+        bufferGeneration++;
+        publishedGeneration = -1;
         nextSlot = 0;
         liveSlots = 0;
         if (RecordLayout<TRecord>.Vector is null)
