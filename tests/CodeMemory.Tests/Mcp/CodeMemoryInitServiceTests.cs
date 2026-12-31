@@ -13,6 +13,7 @@ public sealed class CodeMemoryInitServiceTests
         "dist/",
         "target/",
         "__pycache__/",
+        "artifacts/",
     ];
 
     static string createTempDir()
@@ -57,7 +58,7 @@ public sealed class CodeMemoryInitServiceTests
         Assert.That(File.Exists(Path.Combine(repoRoot, ".codememory.json")), Is.True);
         Assert.That(File.Exists(gitIgnorePath(repoRoot)), Is.True);
         Assert.That(File.ReadAllText(gitIgnorePath(repoRoot)).Replace("\r\n", "\n"), Is.EqualTo(
-            "# CodeMemory repository config\n.codememory.json\n\n# CodeMemory defaults\nnode_modules/\n[Bb]in/\n[Oo]bj/\ndist/\ntarget/\n__pycache__/\n"));
+            "# CodeMemory repository config\n.codememory.json\n\n# CodeMemory defaults\nnode_modules/\n[Bb]in/\n[Oo]bj/\ndist/\ntarget/\n__pycache__/\nartifacts/\n"));
         Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
     }
 
@@ -121,14 +122,14 @@ public sealed class CodeMemoryInitServiceTests
         Assert.That(lines, Does.Not.Contain("[Bb]in/"));
         Assert.That(lines, Does.Not.Contain("[Oo]bj/"));
         Assert.That(lines, Does.Contain(".codememory.json"));
-        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(new[] { "node_modules/", "dist/", "target/", "__pycache__/" }));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(new[] { "node_modules/", "dist/", "target/", "__pycache__/", "artifacts/" }));
     }
 
     [Test]
-    public void Run_AnchoredRootBinAndObj_StillAppendsUnanchoredDefaults()
+    public void Run_AnchoredRootPatterns_StillAppendsUnanchoredDefaults()
     {
         var repoRoot = createTempDir();
-        File.WriteAllText(gitIgnorePath(repoRoot), "/bin/\n/obj/");
+        File.WriteAllText(gitIgnorePath(repoRoot), "/bin/\n/obj/\n/artifacts/");
 
         var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
         var result = service.Run(repoRoot);
@@ -160,6 +161,7 @@ public sealed class CodeMemoryInitServiceTests
             "dist/",
             "target/",
             "__pycache__/",
+            "artifacts/",
         }));
     }
 
@@ -183,7 +185,7 @@ public sealed class CodeMemoryInitServiceTests
         var repoRoot = createTempDir();
         File.WriteAllText(Path.Combine(repoRoot, ".codememory.json"), "{}");
         var gitIgnore = gitIgnorePath(repoRoot);
-        File.WriteAllText(gitIgnore, ".codememory.json\nnode_modules/\nbin/\nobj/\ndist/\ntarget/\n__pycache__/\n");
+        File.WriteAllText(gitIgnore, ".codememory.json\nnode_modules/\nbin/\nobj/\ndist/\ntarget/\n__pycache__/\nartifacts/\n");
         var before = File.ReadAllText(gitIgnore);
 
         var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);

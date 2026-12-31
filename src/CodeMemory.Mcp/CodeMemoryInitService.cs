@@ -38,6 +38,7 @@ public sealed class CodeMemoryInitService(ILogger<CodeMemoryInitService>? logger
         ("dist/", "web/dist"),
         ("target/", "crate/target"),
         ("__pycache__/", "pkg/__pycache__"),
+        ("artifacts/", "src/artifacts"),
     ];
 
     /// <summary>

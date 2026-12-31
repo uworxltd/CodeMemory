@@ -43,7 +43,7 @@ if (help)
               --help, -h           Show this help
 
             Init appends only patterns whose nested directory is not already covered:
-              node_modules/  [Bb]in/  [Oo]bj/  dist/  target/  __pycache__/
+              node_modules/  [Bb]in/  [Oo]bj/  dist/  target/  __pycache__/  artifacts/
             Already-tracked files are left tracked.
 
             Examples:

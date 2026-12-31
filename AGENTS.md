@@ -134,7 +134,7 @@ path segment**): `.git`, `.codememory`, `.memori`, `.codememory.json`, `node_mod
 
 ### Init Tool
 
-`code-memory --init` (or `InitTool` MCP tool) creates `.codememory.json` with all defaults and appends only missing `.gitignore` lines: `node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, plus `.codememory.json` when that file is not already covered. Coverage is per pattern against a nested directory probe (`GitIgnoreParser` last-match outcome); an explicit un-ignore is not overridden. Already-tracked files stay tracked.
+`code-memory --init` (or `InitTool` MCP tool) creates `.codememory.json` with all defaults and appends only missing `.gitignore` lines: `node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, `artifacts/`, plus `.codememory.json` when that file is not already covered. Coverage is per pattern against a nested directory probe (`GitIgnoreParser` last-match outcome); an explicit un-ignore is not overridden. Already-tracked files stay tracked.
 
 ## Common Pitfalls
 
