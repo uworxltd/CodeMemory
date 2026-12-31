@@ -1,3 +1,4 @@
+using CodeMemory.Mcp.Embeddings;
 using CodeMemory.Mcp.Extensions;
 using CodeMemory.Mcp.Storage;
 using CodeMemory.Storage;
@@ -210,6 +211,62 @@ public sealed class InMemoryVectorStoreLayoutTests
         Assert.That(Unsafe.SizeOf<BFloat16>(), Is.EqualTo(2));
         Assert.That(narrowBuffer.Length, Is.EqualTo(wideBuffer.Length));
         Assert.That(narrowBuffer.Length * Unsafe.SizeOf<BFloat16>() * 2, Is.EqualTo(wideBuffer.Length * Unsafe.SizeOf<float>()));
+    }
+
+    [Test]
+    public async Task SearchAsync_NgramEmbeddings_BFloat16TopKMatchesFloatBaseline()
+    {
+        var documents = new[]
+        {
+            "authentication service login password",
+            "database connection pool timeout",
+            "vector cosine similarity search",
+            "file watcher indexing symbols",
+            "http client retry policy",
+            "json serializer camel case",
+            "git commit history blame",
+            "memory buffer float widening"
+        };
+        var queries = new[]
+        {
+            "authentication login",
+            "database timeout",
+            "cosine similarity",
+            "file indexing",
+            "unrelated zebra quilt"
+        };
+
+        var generator = new NgramEmbeddingGenerator();
+        var floatStore = new InMemoryVectorStore();
+        var narrowStore = new InMemoryVectorStore<BFloat16>();
+        var floatChunks = floatStore.GetCollection<string, ChunkRecord>("chunks");
+        var narrowChunks = narrowStore.GetCollection<string, ChunkRecord>("chunks");
+        for (var i = 0; i < documents.Length; i++)
+        {
+            var embedding = (await generator.GenerateAsync([documents[i]])).Single().Vector;
+            var id = "d" + i;
+            await floatChunks.UpsertAsync(new ChunkRecord { Id = id, Content = documents[i], Embedding = embedding });
+            await narrowChunks.UpsertAsync(new ChunkRecord { Id = id, Content = documents[i], Embedding = embedding });
+        }
+
+        foreach (var query in queries)
+        {
+            var vector = (await generator.GenerateAsync([query])).Single().Vector;
+            var floatIds = await Ids(floatChunks, vector, documents.Length);
+            var narrowIds = await Ids(narrowChunks, vector, documents.Length);
+            Assert.That(narrowIds, Is.EqualTo(floatIds), $"query reordered: {query}");
+        }
+    }
+
+    static async Task<List<string>> Ids(
+        VectorStoreCollection<string, ChunkRecord> collection,
+        ReadOnlyMemory<float> query,
+        int top)
+    {
+        var ids = new List<string>();
+        await foreach (var hit in collection.SearchAsync(query, top))
+            ids.Add(hit.Record.Id);
+        return ids;
     }
 
     static float[] Widened(float[] original)
