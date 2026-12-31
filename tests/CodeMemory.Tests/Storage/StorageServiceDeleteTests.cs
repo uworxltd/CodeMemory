@@ -1,5 +1,5 @@
 using CodeMemory.Storage;
-using Memori.Storage;
+using CodeMemory.Mcp.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Storage;
@@ -8,7 +8,7 @@ public sealed class StorageServiceDeleteTests
 {
     static StorageService CreateInMemoryStorage()
     {
-        var store = new InMemoriVectorStore();
+        var store = new InMemoryVectorStore();
         var repoRoot = Path.Combine(Path.GetTempPath(), "CodeMemoryDeleteTests", Guid.NewGuid().ToString());
         Directory.CreateDirectory(repoRoot);
         return new StorageService(repoRoot, NullLogger<StorageService>.Instance, store);

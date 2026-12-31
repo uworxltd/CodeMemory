@@ -1,12 +1,12 @@
 using CodeMemory.Storage;
-using Memori.Storage;
+using CodeMemory.Mcp.Storage;
 using System.Diagnostics;
 
 namespace CodeMemory.Tests.Services.Query;
 
 public sealed class SqlQueryServiceJoinTests
 {
-    static async Task seedJoinDataAsync(InMemoriVectorStore store)
+    static async Task seedJoinDataAsync(InMemoryVectorStore store)
     {
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         await sym.UpsertAsync(new SymbolRecord { Id = "s:MyClass", Name = "MyClass", Kind = "Class", FilePath = "/src/MyClass.cs", FullName = "MyClass", LineStart = 1, LineEnd = 100, Modifiers = "public" });
@@ -443,7 +443,7 @@ public sealed class SqlQueryServiceJoinTests
 
     // ── Issue #126 regression: JOINs at index scale must not hang ──
 
-    static async Task seedScaleJoinDataAsync(InMemoriVectorStore store, int symbolCount, int relationshipCount)
+    static async Task seedScaleJoinDataAsync(InMemoryVectorStore store, int symbolCount, int relationshipCount)
     {
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         for (int i = 0; i < symbolCount; i++)

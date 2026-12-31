@@ -1,16 +1,16 @@
 using CodeMemory.Mcp.SqlQuery;
 using CodeMemory.Storage;
-using Memori.Embeddings;
-using Memori.Storage;
+using CodeMemory.Mcp.Embeddings;
+using CodeMemory.Mcp.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Services.Query;
 
 public sealed class SqlQueryServiceTests
 {
-    internal static (InMemoriVectorStore Store, CollectionRegistry Registry, SqlQueryService Service) createServices()
+    internal static (InMemoryVectorStore Store, CollectionRegistry Registry, SqlQueryService Service) createServices()
     {
-        var store = new InMemoriVectorStore();
+        var store = new InMemoryVectorStore();
         var registry = new CollectionRegistry();
         var embeddingGenerator = new NgramEmbeddingGenerator();
         var logger = NullLogger<SqlQueryService>.Instance;
@@ -19,7 +19,7 @@ public sealed class SqlQueryServiceTests
         return (store, registry, service);
     }
 
-    internal static async Task seedSymbolsAsync(InMemoriVectorStore store)
+    internal static async Task seedSymbolsAsync(InMemoryVectorStore store)
     {
         var coll = store.GetCollection<string, SymbolRecord>("symbols");
         await coll.UpsertAsync(new SymbolRecord
@@ -79,7 +79,7 @@ public sealed class SqlQueryServiceTests
         });
     }
 
-    internal static async Task seedChunksAsync(InMemoriVectorStore store)
+    internal static async Task seedChunksAsync(InMemoryVectorStore store)
     {
         var coll = store.GetCollection<string, ChunkRecord>("chunks");
         var gen = new NgramEmbeddingGenerator();
@@ -2368,7 +2368,7 @@ public sealed class SqlQueryServiceTests
         }
     }
 
-    internal static async Task seedConcurrentSymbolsAsync(InMemoriVectorStore store)
+    internal static async Task seedConcurrentSymbolsAsync(InMemoryVectorStore store)
     {
         var coll = store.GetCollection<string, SymbolRecord>("symbols");
         for (var i = 0; i < 8; i++)

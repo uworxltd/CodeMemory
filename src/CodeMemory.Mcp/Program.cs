@@ -12,7 +12,7 @@ using CodeMemory.Services.Git;
 using CodeMemory.Services.Graph;
 using CodeMemory.Services.Query;
 using CodeMemory.Storage;
-using Memori.Embeddings;
+using CodeMemory.Mcp.Embeddings;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

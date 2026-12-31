@@ -332,8 +332,8 @@ public sealed class StorageService : IStorageService, IDisposable
     {
         throwIfNotInitialized();
 
-        // Delete the collections through the store itself (BCL ConcurrentDictionary-backed
-        // in InMemoriVectorStore), so re-InitializeAsync binds fresh empty tables. Deleting the
+        // Delete the collections through the store itself (the in-memory store is
+        // ConcurrentDictionary-backed), so re-InitializeAsync binds fresh empty tables. Deleting the
         // physical DB file via reflection does not apply to in-memory stores and silently leaked
         // stale rows into rescan results (see issue #141).
         await Task.WhenAll(

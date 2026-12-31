@@ -5,7 +5,7 @@ using CodeMemory.Indexing.Parsing;
 using CodeMemory.Services;
 using CodeMemory.Services.Architecture;
 using CodeMemory.Storage;
-using Memori.Storage;
+using CodeMemory.Mcp.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Services;
@@ -358,7 +358,7 @@ public sealed class FileWatcherServiceTests
 
     static IStorageService CreateInMemoryStorage(string repoRoot)
     {
-        var store = new InMemoriVectorStore();
+        var store = new InMemoryVectorStore();
         return new StorageService(repoRoot, NullLogger<StorageService>.Instance, store);
     }
 

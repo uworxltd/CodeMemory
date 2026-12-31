@@ -2,8 +2,8 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
 using CodeMemory.Mcp.SqlQuery;
 using CodeMemory.Storage;
-using Memori.Embeddings;
-using Memori.Storage;
+using CodeMemory.Mcp.Embeddings;
+using CodeMemory.Mcp.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 
@@ -13,7 +13,7 @@ namespace CodeMemory.Tests.Services.Query;
 [SimpleJob(launchCount: 1, warmupCount: 2, iterationCount: 5)]
 public class SqlQueryBenchmarks
 {
-    InMemoriVectorStore? store;
+    InMemoryVectorStore? store;
     SqlQueryService? service;
     string fullScanSql = "";
 
@@ -23,7 +23,7 @@ public class SqlQueryBenchmarks
     [GlobalSetup]
     public async Task Setup()
     {
-        var store = new InMemoriVectorStore();
+        var store = new InMemoryVectorStore();
         var registry = new CollectionRegistry();
         var embeddingGenerator = new NgramEmbeddingGenerator();
         var logger = NullLogger<SqlQueryService>.Instance;
