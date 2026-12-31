@@ -129,6 +129,8 @@ SemanticSearchService.SearchByTextAsync(query)
   └─ return ranked List<ScoredChunk>
 ```
 
+The store returns a true top-k: it scores the collection, sorts descending, then truncates. A minimum-score filter on that prefix cannot recover a hit that ranked outside it, because every excluded hit has a lower score. `ScoreThreshold` on this store drops low scores before that sort. It does not change which hits a true top-k filter would keep.
+
 ### SQL Query Engine
 
 ```
