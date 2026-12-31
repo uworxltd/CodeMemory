@@ -48,11 +48,11 @@ CodeMemory/
 
 ```
 CodeMemory (library — no ASP.NET dep)
-  ├── Microsoft.Extensions.AI.Abstractions       (IEmbeddingGenerator, IChatClient)
+  ├── Microsoft.Extensions.AI.Abstractions       (IEmbeddingGenerator)
   ├── System.Numerics.Tensors                    (TensorPrimitives.Norm for normalization)
   ├── ModelContextProtocol                       (MCP server types + tool attributes)
   ├── Microsoft.CodeAnalysis.CSharp              (Roslyn parsing for C#)
-  ├── TreeSitter.DotNet                          (Tree-sitter parsing for TS/JS/Java/Python/Go/Rust/C/C++)
+  ├── TreeSitter.DotNet                          (Tree-sitter parsing for TS/JS/Java/Python/Go/Rust/C/C++/Kotlin)
   ├── SqlParserCS                                (SQL parsing for the STDIO sql_query path)
   └── Microsoft.Extensions.VectorData.Abstractions (VectorStore; STDIO in-memory store is in CodeMemory.Mcp)
 
@@ -323,9 +323,9 @@ The only production generator is the STDIO host's n-gram default, behind one L2 
 
 ## Semantic Chunking
 
-- AST-based (Roslyn for C#, Tree-sitter for TS/JS/Java), not fixed-token-window
+- AST-based (Roslyn for C#, Tree-sitter for TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++, and Kotlin), not fixed-token-window
 - Two chunk types per file:
-  - **Type chunks**: class/interface/struct/enum/record — includes file context (usings/namespace for C#, imports/exports for TS/JS/Java)
+  - **Type chunks**: class/interface/struct/enum/record — includes file context (usings/namespace for C#, import or package headers for the Tree-sitter languages)
   - **Member chunks**: method/property/field/event — includes parent type reference
 - Chunks identified by SHA256 hash of (symbolId + content + filePath)
 - Deterministic: same input → same chunk IDs
@@ -359,7 +359,7 @@ The only production generator is the STDIO host's n-gram default, behind one L2 
 ## Current Constraints & Limitations
 
 - Indexing: full re-index on each startup (incremental planned); non-blocking — `ping` reports `indexingCompleted`. The STDIO host then file-watches for incremental reindexing.
-- C#, TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++ for full symbol extraction and relationships; text and markdown files indexed as ChunkRecord with Language='Text' (no symbol extraction)
+- C#, TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++, and Kotlin (`.kt`/`.kts`; the `win-x64` grammar is packed, and files are skipped if it fails to load) for symbol extraction and relationships. HTML is detected but has no symbol query, and files with no extracted symbols are not stored. Text and markdown files are indexed as ChunkRecord with Language='Text' (no symbol extraction)
 - Embedding dimension is auto-detected from the registered `IEmbeddingGenerator` metadata (default 1536, provided by `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`)
 - Relationship extraction is syntax-only — overloaded method references may be imprecise
 - Git analysis uses shell commands (acceptable per design, but slower than native library)
