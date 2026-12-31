@@ -55,7 +55,7 @@ Add only pack settings the publish workflow depends on. Leave `<Version>0.8.2</V
 <PackageId>CodeMemory</PackageId>
 ```
 
-`PackageId` is explicit so a rename of the assembly cannot silently change the NuGet id. Do not enable `PackageValidationBaselineVersion`. `EnablePackageValidation` without a baseline is optional and only checks the current package is well-formed; include it only if a local `dotnet pack` stays clean.
+`PackageId` is explicit so a rename of the assembly cannot silently change the NuGet id. Do not enable `PackageValidationBaselineVersion`. `EnablePackageValidation` without a baseline is on: a local pack with it set stayed clean, and it only checks the package being produced.
 
 Do not turn on `GenerateDocumentationFile` unless a local pack shows we already emit `CodeMemory.xml` without new warnings. The content check must not require an XML doc file this project does not generate.
 
@@ -157,7 +157,7 @@ Add a NuGet channel that shares the git tag version with the existing binary and
 ## Verification
 
 1. `dotnet build src/CodeMemory/CodeMemory.csproj --configuration Release` before the pack commit.
-2. `dotnet pack src/CodeMemory/CodeMemory.csproj --configuration Release -p:PackageVersion=0.8.2 -o <temp>` and inspect the nupkg: `lib/net11.0/CodeMemory.dll`, `README.md`, `runtimes/win-x64/native/tree-sitter-kotlin.dll`, plus a sibling `.snupkg`. Adjust the workflow required-entry list to the paths actually produced.
+2. `dotnet pack src/CodeMemory/CodeMemory.csproj --configuration Release -p:PackageVersion=0.8.2 -o <temp>` and inspect the nupkg: `lib/net11.0/CodeMemory.dll`, `README.md`, `runtimes/win-x64/native/tree-sitter-kotlin.dll`, plus a sibling `.snupkg`. The old `PackagePath` (`runtimes/%(RecursiveDir)native`) packed the native DLL at `runtimes/win-x64/native/native/win-x64/native/`, which the runtime probe will not find. The pack commit sets `PackagePath` to the project-relative file path so the nupkg entry matches `runtimes/<rid>/native/<file>`.
 3. `dotnet format CodeMemory.slnx whitespace` before each commit that touches formatted files. Before push, `dotnet format CodeMemory.slnx whitespace --verify-no-changes --no-restore`.
 4. Do not run `dotnet test` during implementation until the human confirms. The workflow runs the CI filter (`Category!=Integration`) on the publish job. After the PR exists, the session instruction is to execute the PR test plan.
 5. Do not push to nuget.org from this machine. Live publish stays on the workflow, and it cannot succeed until the human creates the trusted-publishing policy on the `khurram-uworx` nuget.org account for workflow file `nuget.yml`.
