@@ -1,13 +1,9 @@
 name: Release Readiness
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   schedule:
-    # Lazy daily check. 06:00 UTC, after the US day and before the next one starts.
+    # Lazy daily check. 06:00 UTC. Not a pull-request or main gate.
     - cron: "0 6 * * *"
-  workflow_dispatch:
 
 permissions:
   contents: read
