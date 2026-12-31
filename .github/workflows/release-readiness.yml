@@ -1,15 +1,19 @@
-name: whitespace
+name: Release Readiness
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # Lazy daily check. 06:00 UTC, after the US day and before the next one starts.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  format:
+  ready:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,3 +29,5 @@ jobs:
           dotnet-quality: preview
       - name: Verify whitespace
         run: dotnet format CodeMemory.slnx whitespace --verify-no-changes
+      - name: Build
+        run: dotnet build CodeMemory.slnx --nologo

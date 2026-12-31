@@ -242,7 +242,7 @@ MCP tools use three patterns — follow the one matching your return type:
 ## Code Style
 
 - `.editorconfig` at repo root is authoritative; follow it over any convention below.
-- **Formatting workflow:** run `dotnet format CodeMemory.slnx whitespace` before committing. Before pushing or opening a PR, run `dotnet format CodeMemory.slnx whitespace --verify-no-changes --no-restore`. CI runs that verify command (`.github/workflows/whitespace.yml`). The gate is whitespace-only — do not run full `dotnet format` or `dotnet format analyzers` expecting a clean tree; analyzer diagnostics are a build concern, not this gate.
+- **Formatting workflow:** run `dotnet format CodeMemory.slnx whitespace` before committing. Before pushing or opening a PR, run `dotnet format CodeMemory.slnx whitespace --verify-no-changes --no-restore`. Release Readiness (`.github/workflows/release-readiness.yml`) runs that verify command, then a build, on pull requests and daily at 06:00 UTC. The format gate is whitespace-only — do not run full `dotnet format` or `dotnet format analyzers` expecting a clean tree; analyzer diagnostics are a build concern, not this gate.
 - **Private fields:** `camelCase` without `_` prefix (`logger`, not `_logger`).
 - **Member ordering:** inner classes → constructors → properties → methods; static before instance; private → protected → internal → public.
 - **Primary constructors:** preferred for service/DI classes over classic constructor with field assignment.
