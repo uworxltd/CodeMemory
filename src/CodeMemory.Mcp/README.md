@@ -34,7 +34,7 @@ npx -y @uworx/code-memory@latest --repo ./my-project --debug
 #   --help, -h           Show this help
 ```
 
-`--init` creates `.codememory.json` and appends only these `.gitignore` lines when a nested directory of that name is not already covered: `node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, `artifacts/`. Already-tracked files stay tracked.
+`--init` creates `.codememory.json` and appends only these `.gitignore` lines when a nested directory of that name is not already decided, including by a nested `.gitignore`: `node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, `artifacts/`. An explicit un-ignore is left alone. Already-tracked files stay tracked.
 
 Indexing is non-blocking. Poll `ping` until `indexingCompleted` is true before calling other tools. `fileWatcherActive` becomes true after the first index finishes and the watcher starts.
 
@@ -55,7 +55,7 @@ Indexing is non-blocking. Poll `ping` until `indexingCompleted` is true before c
 | `find_related_code` | Find related symbols by relation type |
 | `get_repository_root` | Active repository root path |
 | `rescan_repository` | Trigger full re-index. Optional `excludePatterns` — gitignore-style, comma-separated, one-shot |
-| `init_repository` | Create `.codememory.json` and append missing `.gitignore` lines (`node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, `artifacts/`). Only uncovered patterns are added. Already-tracked files stay tracked. |
+| `init_repository` | Create `.codememory.json` and append missing `.gitignore` lines (`node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, `artifacts/`). Nested `.gitignore` files count. An explicit un-ignore is left alone. Already-tracked files stay tracked. |
 
 SQL grammar, `SimpleName`, and query examples live in [GETTING-STARTED.md](../../GETTING-STARTED.md).
 

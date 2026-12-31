@@ -44,7 +44,8 @@ public sealed class CodeMemoryInitService(ILogger<CodeMemoryInitService>? logger
     /// <summary>
     /// Creates or validates <c>.codememory.json</c> and appends any missing <c>.gitignore</c>
     /// lines for that file and for dependency and build directories whose nested probe is not
-    /// already covered. Already-tracked paths are left tracked.
+    /// already decided by a <c>.gitignore</c> from the root down to that directory. An explicit
+    /// un-ignore is not overridden. Already-tracked paths are left tracked.
     /// </summary>
     /// <param name="repoRoot">Absolute path to the repository root directory.</param>
     /// <returns>An <see cref="InitResult"/> describing the outcome.</returns>
@@ -77,9 +78,9 @@ public sealed class CodeMemoryInitService(ILogger<CodeMemoryInitService>? logger
 
         var gitIgnorePath = Path.Combine(repoRoot, ".gitignore");
         var gitIgnoreExists = File.Exists(gitIgnorePath);
-        var parser = gitIgnoreExists ? GitIgnoreParser.Load(gitIgnorePath) : null;
-        var includeConfig = parser?.IsIgnored(".codememory.json") != true;
-        var missingDefaults = missingDefaultPatterns(parser);
+        var evaluator = new GitIgnoreEvaluator(repoRoot);
+        var includeConfig = evaluator.TryGetGitIgnoreOutcome(".codememory.json", isDir: false) is null;
+        var missingDefaults = missingDefaultPatterns(evaluator);
 
         if (includeConfig || missingDefaults.Count > 0)
         {
@@ -118,12 +119,12 @@ public sealed class CodeMemoryInitService(ILogger<CodeMemoryInitService>? logger
                     : ".codememory.json already exists and .gitignore already covers it and the default ignores — nothing to do");
     }
 
-    static List<string> missingDefaultPatterns(GitIgnoreParser? parser)
+    static List<string> missingDefaultPatterns(GitIgnoreEvaluator evaluator)
     {
         var missing = new List<string>();
         foreach (var (pattern, probe) in DefaultIgnores)
         {
-            var outcome = parser?.TryGetOutcome(probe, isDir: true);
+            var outcome = evaluator.TryGetGitIgnoreOutcome(probe, isDir: true);
             if (outcome is false)
                 continue; // last match is an explicit keep; appending would re-ignore it
             if (outcome is null)

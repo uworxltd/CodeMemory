@@ -25,6 +25,13 @@ public sealed class CodeMemoryInitServiceTests
 
     static string gitIgnorePath(string repoRoot) => Path.Combine(repoRoot, ".gitignore");
 
+    static void writeNestedGitIgnore(string repoRoot, string relDir, string content)
+    {
+        var dir = Path.Combine(repoRoot, relDir.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, ".gitignore"), content);
+    }
+
     static string[] linesOf(string repoRoot) => File.ReadAllLines(gitIgnorePath(repoRoot));
 
     static string[] defaultsBlock(string repoRoot)
@@ -249,5 +256,70 @@ public sealed class CodeMemoryInitServiceTests
         Assert.DoesNotThrow(() => service.Run(repoRoot));
 
         Assert.That(File.Exists(Path.Combine(repoRoot, ".codememory.json")), Is.True);
+    }
+
+    [Test]
+    public void Run_ExplicitConfigUnignore_DoesNotAppendConfigLine()
+    {
+        var repoRoot = createTempDir();
+        File.WriteAllText(gitIgnorePath(repoRoot), "*.json\n!.codememory.json");
+
+        var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
+        var result = service.Run(repoRoot);
+
+        Assert.That(result.GitIgnoreUpdated, Is.True);
+        var lines = linesOf(repoRoot);
+        Assert.That(lines.Count(line => line == ".codememory.json"), Is.EqualTo(0));
+        Assert.That(lines.Count(line => line == "!.codememory.json"), Is.EqualTo(1));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
+    }
+
+    [Test]
+    public void Run_NestedGitIgnoreCoversBin_DoesNotAppendBin()
+    {
+        var repoRoot = createTempDir();
+        writeNestedGitIgnore(repoRoot, "src/App", "bin/");
+
+        var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
+        var result = service.Run(repoRoot);
+
+        Assert.That(result.GitIgnoreUpdated, Is.True);
+        Assert.That(linesOf(repoRoot), Does.Not.Contain("[Bb]in/"));
+        Assert.That(linesOf(repoRoot), Does.Not.Contain("bin/"));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(new[]
+        {
+            "node_modules/",
+            "[Oo]bj/",
+            "dist/",
+            "target/",
+            "__pycache__/",
+            "artifacts/",
+        }));
+        Assert.That(File.ReadAllText(Path.Combine(repoRoot, "src", "App", ".gitignore")), Is.EqualTo("bin/"));
+    }
+
+    [Test]
+    public void Run_NestedGitIgnoreUnignoresBin_DoesNotAppendBin()
+    {
+        var repoRoot = createTempDir();
+        writeNestedGitIgnore(repoRoot, "src/App", "!bin/");
+
+        var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
+        service.Run(repoRoot);
+
+        Assert.That(linesOf(repoRoot), Does.Not.Contain("[Bb]in/"));
+        Assert.That(defaultsBlock(repoRoot), Does.Contain("[Oo]bj/"));
+    }
+
+    [Test]
+    public void Run_NestedGitIgnoreInOtherDir_DoesNotCoverProbe()
+    {
+        var repoRoot = createTempDir();
+        writeNestedGitIgnore(repoRoot, "other", "bin/");
+
+        var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
+        service.Run(repoRoot);
+
+        Assert.That(defaultsBlock(repoRoot), Does.Contain("[Bb]in/"));
     }
 }

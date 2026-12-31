@@ -25,12 +25,12 @@ public sealed class InitTool
     /// <summary>
     /// Creates <c>.codememory.json</c> with default settings and appends any missing
     /// <c>.gitignore</c> lines (<c>node_modules/</c>, <c>[Bb]in/</c>, <c>[Oo]bj/</c>,
-    /// <c>dist/</c>, <c>target/</c>, <c>__pycache__/</c>, <c>artifacts/</c>). Only uncovered patterns are
-    /// added. Already-tracked files stay tracked.
+    /// <c>dist/</c>, <c>target/</c>, <c>__pycache__/</c>, <c>artifacts/</c>). Nested
+    /// <c>.gitignore</c> files count. An explicit un-ignore is left alone. Already-tracked files stay tracked.
     /// </summary>
     /// <param name="repoRoot">Repository root path (defaults to the currently indexed repo).</param>
     /// <param name="ct">Cancellation token.</param>
-    [McpServerTool, Description("Creates .codememory.json with default settings and appends any missing .gitignore lines (node_modules/, [Bb]in/, [Oo]bj/, dist/, target/, __pycache__/, artifacts/). Only uncovered patterns are added. Already-tracked files stay tracked.")]
+    [McpServerTool, Description("Creates .codememory.json with default settings and appends any missing .gitignore lines (node_modules/, [Bb]in/, [Oo]bj/, dist/, target/, __pycache__/, artifacts/). Nested .gitignore files count. An explicit un-ignore is left alone. Already-tracked files stay tracked.")]
     public InitResult InitRepository(
         [Description("Repository root path (defaults to the currently indexed repo)")] string? repoRoot = null,
         CancellationToken ct = default)

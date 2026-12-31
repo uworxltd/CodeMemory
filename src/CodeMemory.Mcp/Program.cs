@@ -42,9 +42,10 @@ if (help)
               --version            Show version
               --help, -h           Show this help
 
-            Init appends only patterns whose nested directory is not already covered:
+            Init appends only patterns a nested directory probe does not already decide,
+            including rules in nested .gitignore files:
               node_modules/  [Bb]in/  [Oo]bj/  dist/  target/  __pycache__/  artifacts/
-            Already-tracked files are left tracked.
+            An explicit un-ignore is left alone. Already-tracked files are left tracked.
 
             Examples:
               code-memory
