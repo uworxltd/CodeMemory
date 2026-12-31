@@ -53,7 +53,7 @@ Each repository can be initialized with a `.codememory.json` configuration file 
 npx -y @uworx/code-memory@latest --init
 ```
 
-This creates a `.codememory.json` file (and adds it to `.gitignore` if needed) with all default settings. The file contains per-repo configuration such as file exclusion patterns, language overrides, and clustering thresholds. You can edit it at any time - optional fields that are removed fall back to sensible defaults.
+This creates a `.codememory.json` file with all default settings and appends any missing `.gitignore` lines: `.codememory.json` when that file is not already covered, plus `node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, and `artifacts/` when a nested directory of that name is not already decided, including by a nested `.gitignore`. Only missing lines are appended. An explicit un-ignore is left alone. Already-tracked files stay tracked. The file contains per-repo configuration such as file exclusion patterns, language overrides, and clustering thresholds. You can edit it at any time - optional fields that are removed fall back to sensible defaults.
 
 ## How It Works
 
@@ -86,7 +86,7 @@ node ./node_modules/@uworx/code-memory/download-binary.js
 | `sql_query` | SQL queries over indexed data - SELECT/WHERE/ORDER BY/GROUP BY/HAVING, CTEs, derived tables, aggregates, vector search via `ORDER BY Similarity DESC` |
 | `rescan_repository` | Trigger full re-index (clear all data, re-scan, re-store). Optional `excludePatterns` (gitignore-style, comma-separated, one-shot - durable excludes belong in `.gitignore`) |
 | `get_repository_root` | Returns the root path of the currently active repository |
-| `init_repository` | Create `.codememory.json` with defaults and add it to `.gitignore` |
+| `init_repository` | Create `.codememory.json` and append missing `.gitignore` lines (`node_modules/`, `[Bb]in/`, `[Oo]bj/`, `dist/`, `target/`, `__pycache__/`, `artifacts/`). Nested `.gitignore` files count. An explicit un-ignore is left alone. Already-tracked files stay tracked. |
 
 All tools return structured JSON.
 

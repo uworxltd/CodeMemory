@@ -67,14 +67,7 @@ public sealed class GitIgnoreEvaluator
         if (hasAlwaysIgnoredSegment(path))
             return true;
 
-        bool? last = null;
-        foreach (var (dir, parser) in getLayers(parentDir(path)))
-        {
-            var rel = dir.Length == 0 ? path : path[(dir.Length + 1)..];
-            var outcome = parser.tryGetOutcome(rel, isDir);
-            if (outcome != null)
-                last = outcome;
-        }
+        var last = TryGetGitIgnoreOutcome(path, isDir);
 
         // Additive hard excludes applied after every .gitignore file — a match always ignores.
         if (extraLayers.Count > 0)
@@ -85,6 +78,34 @@ public sealed class GitIgnoreEvaluator
         }
 
         return last ?? false;
+    }
+
+    /// <summary>
+    /// Returns the last matching <c>.gitignore</c> outcome for <paramref name="relPath"/>.
+    /// </summary>
+    /// <param name="relPath">Path relative to the repository root.</param>
+    /// <param name="isDir">Whether the path is a directory.</param>
+    /// <returns>
+    /// <c>true</c> when the last matching gitignore rule ignores the path, <c>false</c> when that
+    /// rule explicitly keeps it, and <c>null</c> when no gitignore rule matches. This does not
+    /// apply <see cref="IsAlwaysIgnored"/> or product exclude patterns.
+    /// </returns>
+    public bool? TryGetGitIgnoreOutcome(string relPath, bool isDir)
+    {
+        var path = normalize(relPath);
+        if (path.Length == 0)
+            return null;
+
+        bool? last = null;
+        foreach (var (dir, parser) in getLayers(parentDir(path)))
+        {
+            var rel = dir.Length == 0 ? path : path[(dir.Length + 1)..];
+            var outcome = parser.TryGetOutcome(rel, isDir);
+            if (outcome != null)
+                last = outcome;
+        }
+
+        return last;
     }
 
     /// <summary>
