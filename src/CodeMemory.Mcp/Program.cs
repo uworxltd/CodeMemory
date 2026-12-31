@@ -114,8 +114,10 @@ builder.Services.AddSingleton<CodeMemory.Mcp.SqlQuery.CollectionRegistry>();
 builder.Services.AddSingleton<CodeMemory.Mcp.SqlQuery.SqlQueryService>();
 builder.Services.AddSingleton<CodeMemory.Mcp.SqlQuery.TableSchemaProvider>();
 
-// Built-in n-gram embedding generator
-builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>, NgramEmbeddingGenerator>();
+// Built-in n-gram generator, wrapped so every caller sees an L2-normalized vector.
+builder.Services.AddSingleton<NgramEmbeddingGenerator>();
+builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
+    new NormalizingEmbeddingGenerator(sp.GetRequiredService<NgramEmbeddingGenerator>()));
 
 // Component resolution (build-file-first, directory fallback)
 builder.Services.AddSingleton<ProjectFileDetector>();

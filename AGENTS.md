@@ -94,22 +94,15 @@ Use `docs/TASKS-TEMPLATE.md` for new task breakdowns. Each task must include: Pr
 ## Project Structure
 
 See ARCHITECTURE.md §Project Structure. Key rules:
-- `BackgroundService` MUST live in `CodeMemory.AspNet`. Core indexing logic (`IndexingEngine`) lives in `CodeMemory` library.
-- MCP tool types live in `CodeMemory.Mcp` namespace (core tools) and `CodeMemory.AspNet.Tools` (AspNet-specific)
-- `IStorageService` interface and storage models live in `CodeMemory` assembly
+- Core indexing logic (`IndexingEngine`) lives in the `CodeMemory` library. This repo has no HTTP host and no `BackgroundService`.
+- MCP tool types live in the `CodeMemory.Mcp` namespace.
+- `IStorageService` and the storage models live in the `CodeMemory` assembly.
 
-### Multi-Repo Architecture
-
-See ARCHITECTURE.md §Multi-Repo Architecture (AspNet). Key constraints:
-- `IStorageService` is the **only** per-repo concern — all other services stay non-keyed singletons
-- `Stateless = true` (Streamable HTTP) — no session affinity
-- `PerSessionExecutionContext = true` preserves `AsyncLocal` flow to tool handlers
+This tree indexes one repository per STDIO process. There is no multi-repo HTTP host here.
 
 ## Non-Blocking Indexing & Ping Contract
 
-Both hosts index in the background:
-- **STDIO MCP** (`CodeMemory.Mcp`): `Task.Run` starts indexing before `host.RunAsync()`. MCP server accepts requests immediately.
-- **ASP.NET** (`CodeMemory.AspNet`): `IndexingHostedService` (BackgroundService) initializes storage upfront, then indexes each repo sequentially. MCP endpoints are live immediately.
+The STDIO host (`CodeMemory.Mcp`) indexes in the background: `Task.Run` starts indexing before `host.RunAsync()`. The MCP server accepts requests immediately.
 
 The `ping` MCP tool returns:
 ```json
@@ -148,7 +141,7 @@ path segment**): `.git`, `.codememory`, `.memori`, `.codememory.json`, `node_mod
 - SSE transport (`EnableLegacySse = true`) throws at startup when combined with `Stateless = true` — modern agents use Streamable HTTP, no SSE needed.
 - Stateful mode (`Stateless = false`) breaks WebApplicationFactory tests — they don't send the MCP `initialize` handshake.
 - MCP SDK documentation lives in the NuGet cache, not on NuGet.org — NuGet.org search returns Azure Functions MCP docs for the legacy SDK, not the ASP.NET Core `ModelContextProtocol.AspNetCore` package.
-- **Ping before use** — indexing is non-blocking in both hosts; agents MUST poll `ping` until `indexingCompleted: true` (see [Non-Blocking Indexing](#non-blocking-indexing--ping-contract) above).
+- **Ping before use** — indexing is non-blocking; agents MUST poll `ping` until `indexingCompleted: true` (see [Non-Blocking Indexing](#non-blocking-indexing--ping-contract) above).
 - **`SqlQueryParser` is not thread-safe** — it wraps sqlparsercs's stateful `Parser` (mutable token/index instance state reused across `ParseSql` calls). Never hold a shared `SqlQueryParser` instance across concurrent calls; create one per parse (see #127).
 
 ## SQL Parser Development Reference
@@ -184,7 +177,7 @@ results (`ORDER BY r.Id`) resolves to the fully-qualified row key — the stripp
 match is ambiguous when both join sides share a column, and which key wins must not depend on
 merged-row dict order.
 
-Known quirks (work around them in `CodeMemory.Mcp`/`CodeMemory.AspNet`, do not patch the library):
+Known quirks (work around them in `CodeMemory.Mcp`, do not patch the library):
 - Message duplication — `Parser.cs:6886` calls `Expected("Expected an expression, …")` while
   `Expected()` itself prefixes `"Expected "`, producing `Expected Expected …`; tokens are dumped in
   Rust-style debug form (`Identifier { Ident = FROM }`).
@@ -196,9 +189,7 @@ Known quirks (work around them in `CodeMemory.Mcp`/`CodeMemory.AspNet`, do not p
 
 ## Embedding Limitations & Agent Expectations
 
-code-memory MCP configured for this repo defaults to the `NgramEmbeddingGenerator` (see [ADR Library-Embeddings-01](docs/adr/Library-Embeddings-01.md)) — a **deterministic character n-gram embedding** that requires no ML model, no API keys, and zero startup cost. It is consistent across processes and sessions. However, it is **not true semantic search**.
-
-> AspNet host supports alternative embedding backends (`"onnx"`, `"ollama"`) that provide true semantic search — see `appsettings.json:Embedding:Provider` and [`CodeMemory.AspNet.Extensions`](ARCHITECTURE.md#embedding-providers).
+code-memory MCP configured for this repo defaults to the `NgramEmbeddingGenerator` behind a host L2 wrapper (see [ADR Library-Embeddings-01](docs/adr/Library-Embeddings-01.md) and ARCHITECTURE.md §STDIO VectorData decisions) — a **deterministic character n-gram embedding** that requires no ML model, no API keys, and zero startup cost. It is consistent across processes and sessions. However, it is **not true semantic search**. Published scores are cosine similarity: higher is more similar.
 
 **Agents using `semantic_search` or `sql_query` with `ORDER BY SIMILARITY` / `VECTOR_SEARCH` must follow these rules:**
 
@@ -215,7 +206,7 @@ MCP tools use three patterns — follow the one matching your return type:
 |---|---|---|
 | `string` | `try/catch` → `JsonSerializer.Serialize(new { status="error", message=ex.Message })` | `AdminTool`, `McpTools.Ping` |
 | Typed record | Null-service guard → []; sentinel with `Warning` field; exceptions propagate to SDK | All `CodeMemory` library tools |
-| `IDictionary<string, object?>` | `fail()` helper → `{ success: false, error: msg }` | `AspNetSqlQueryTool` |
+| `IDictionary<string, object?>` | `fail()` helper → `{ success: false, error: msg }` | not used by the STDIO tools in this tree |
 
 - Log failures (`logger.LogWarning` for degraded paths, `logger.LogError` for exceptions) — do not rely on exceptions as the communication channel.
 - Tools with external service dependencies use `GetService<T>` fallback — gracefully degrade when backing services are unavailable.
@@ -253,14 +244,13 @@ MCP tools use three patterns — follow the one matching your return type:
 - **No comments** in generated code unless explaining a non-obvious design decision.
 - **No Hungarian notation** — no prefixes encoding scope or mutability.
 - **`readonly` fields:** All DI-injected services.
-- **MCP tool return types:** Always use typed records/classes, never `string`. The MCP SDK serializes typed returns automatically into the JSON-RPC envelope. Manual `JsonSerializer.Serialize` + `string` return bypasses SDK serialization, swallows exceptions into success responses instead of proper JSON-RPC errors, and hides the response schema from `tools/list`. Define result types in the tool file (like `AspNetSqlQueryResult`) or under `Mcp/Models/` for shared types.
+- **MCP tool return types:** Always use typed records/classes, never `string`. The MCP SDK serializes typed returns automatically into the JSON-RPC envelope. Manual `JsonSerializer.Serialize` + `string` return bypasses SDK serialization, swallows exceptions into success responses instead of proper JSON-RPC errors, and hides the response schema from `tools/list`. Define result types in the tool file (like `SqlQueryResult`) or under `Mcp/Models/` for shared types.
 
 ## DI Conventions
 
-- **Prefer `AddSingleton`** for all services. `IndexingEngine` is the sole `AddScoped` exception (AspNet only, per-repo scoping).
+- **Prefer `AddSingleton`** for all services, including `IndexingEngine`.
 - **Register in `Program.cs`** — no auto-scanning, no shared DI modules.
 - **MCP tools:** `[McpServerToolType]` class → discovered via `WithToolsFromAssembly(...)`. Tool instances resolved through DI (constructor injection of singletons).
-- **Per-repo storage:** Bypasses DI — registered at runtime via `IServiceRegistry.Register(name, storage)` (thread-safe `ConcurrentDictionary` inside `ServiceRegistry`).
-- **Storage providers:** use `IServiceCollection` extension methods (`AddCodeMemoryInMemoryStorage`, etc.) or factory methods (`CreateInMemoryStorage`).
+- **Storage:** the STDIO host registers one in-memory `IStorageService` for the process. Use `AddCodeMemoryInMemoryStorage` or `CreateInMemoryStorage`.
 
 

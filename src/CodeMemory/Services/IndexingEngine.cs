@@ -9,7 +9,6 @@ using CodeMemory.Storage;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
-using System.Numerics.Tensors;
 using System.Text;
 using System.Text.Json;
 
@@ -300,17 +299,7 @@ public sealed class IndexingEngine
 
             var chunkRecords = new List<ChunkRecord>(allChunks.Count);
             for (int i = 0; i < allChunks.Count; i++)
-            {
-                var vector = generatedEmbeddings[i].Vector;
-                var norm = TensorPrimitives.Norm(vector.Span);
-                var normalized = new float[vector.Length];
-
-                if (norm > 0)
-                    for (int j = 0; j < vector.Length; j++)
-                        normalized[j] = vector.Span[j] / norm;
-
-                chunkRecords.Add(mapToChunkRecord(allChunks[i], normalized, fullNameToGuid));
-            }
+                chunkRecords.Add(mapToChunkRecord(allChunks[i], generatedEmbeddings[i].Vector, fullNameToGuid));
 
             await storage.StoreChunksAsync(chunkRecords, ct);
             logger.LogInformation("Stored {Count} chunk records with embeddings", chunkRecords.Count);
@@ -389,16 +378,7 @@ public sealed class IndexingEngine
 
                 textChunkRecords = new List<ChunkRecord>(textChunks.Count);
                 for (int i = 0; i < textChunks.Count; i++)
-                {
-                    var vector = embeddings[i].Vector;
-                    var norm = TensorPrimitives.Norm(vector.Span);
-                    var normalized = new float[vector.Length];
-                    if (norm > 0)
-                        for (int j = 0; j < vector.Length; j++)
-                            normalized[j] = vector.Span[j] / norm;
-
-                    textChunkRecords.Add(mapToChunkRecord(textChunks[i], normalized, emptyGuidMap));
-                }
+                    textChunkRecords.Add(mapToChunkRecord(textChunks[i], embeddings[i].Vector, emptyGuidMap));
             }
             else
             {
@@ -473,17 +453,7 @@ public sealed class IndexingEngine
 
             chunkRecords = new List<ChunkRecord>(chunks.Count);
             for (int i = 0; i < chunks.Count; i++)
-            {
-                var vector = generatedEmbeddings[i].Vector;
-                var norm = TensorPrimitives.Norm(vector.Span);
-                var normalized = new float[vector.Length];
-
-                if (norm > 0)
-                    for (int j = 0; j < vector.Length; j++)
-                        normalized[j] = vector.Span[j] / norm;
-
-                chunkRecords.Add(mapToChunkRecord(chunks[i], normalized, fullNameToGuid));
-            }
+                chunkRecords.Add(mapToChunkRecord(chunks[i], generatedEmbeddings[i].Vector, fullNameToGuid));
         }
         else
         {

@@ -4,7 +4,6 @@ using CodeMemory.Storage;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
-using System.Numerics.Tensors;
 
 namespace CodeMemory.Services.Query;
 
@@ -43,21 +42,14 @@ public sealed class SemanticSearchService : ISemanticSearchService
 
         var embeddings = await embeddingGenerator.GenerateAsync([query], cancellationToken: ct);
         var vector = embeddings[0].Vector;
-        var norm = TensorPrimitives.Norm(vector.Span);
-        var normalized = new float[vector.Length];
-        if (norm > 0)
-        {
-            for (int i = 0; i < vector.Length; i++)
-                normalized[i] = vector.Span[i] / norm;
-        }
 
-        logger.LogDebug("Semantic search for \"{Query}\" — embedding dimension {Dim}", query, normalized.Length);
-        var results = await storage.SearchChunksAsync(normalized, top, options: null, ct);
+        logger.LogDebug("Semantic search for \"{Query}\" — embedding dimension {Dim}", query, vector.Length);
+        var results = await storage.SearchChunksAsync(vector, top, options: null, ct);
 
         if (minimumSimilarity > 0)
         {
             results = results
-                .Where(r => r.Score <= 1.0 - minimumSimilarity)
+                .Where(r => r.Score >= minimumSimilarity)
                 .ToList();
         }
 
