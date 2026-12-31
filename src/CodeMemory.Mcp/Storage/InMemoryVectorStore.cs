@@ -1,4 +1,5 @@
 using Microsoft.Extensions.VectorData;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
@@ -751,12 +752,6 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         if (top <= 0)
             return [];
 
-        // Buffer is generic so the host can close T. TensorPrimitives on Half or BFloat16 is a scalar
-        // loop, so this issue scores only float slices and throws for every other element type.
-        if (typeof(T) != typeof(float))
-            throw new NotSupportedException(
-                "Vector search for this element type is not implemented. Widen stored values to float before TensorPrimitives.CosineSimilarity.");
-
         if (searchValue is ReadOnlyMemory<float> queryVector)
             return searchVectors(queryVector, top, options, cancellationToken);
 
@@ -805,28 +800,63 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         }
 
         var scored = new List<(TRecord Record, double Score)>();
-        foreach (var (record, slot) in candidates)
+        const int stackWidenDimensions = 1536;
+        if (typeof(T) == typeof(float))
+            scoreRows(default);
+        else if (dim <= stackWidenDimensions)
+            scoreRows(stackalloc float[dim]);
+        else
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var slice = MemoryMarshal.Cast<T, float>(snapshot.AsSpan(slot * dim, dim));
-            double score;
+            var rented = ArrayPool<float>.Shared.Rent(dim);
             try
             {
-                score = TensorPrimitives.CosineSimilarity(queryVector.Span, slice);
+                scoreRows(rented.AsSpan(0, dim));
             }
-            catch
+            finally
             {
-                continue;
+                ArrayPool<float>.Shared.Return(rented);
             }
-
-            if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
-                continue;
-
-            scored.Add((record, score));
         }
 
         scored.Sort((a, b) => b.Score.CompareTo(a.Score));
         return take(scored, skip, top, cancellationToken);
+
+        void scoreRows(Span<float> widened)
+        {
+            var widen = typeof(T) != typeof(float);
+            foreach (var (record, slot) in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var row = snapshot.AsSpan(slot * dim, dim);
+                double score;
+                try
+                {
+                    if (!widen)
+                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, MemoryMarshal.Cast<T, float>(row));
+                    else
+                    {
+                        widenToFloat(row, widened);
+                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
+                    }
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
+                    continue;
+
+                scored.Add((record, score));
+            }
+        }
+    }
+
+    // Matches the BCL cast (BFloat16)float. Search must not run in BFloat16.
+    static void widenToFloat(ReadOnlySpan<T> source, Span<float> dest)
+    {
+        for (var i = 0; i < source.Length; i++)
+            dest[i] = float.CreateTruncating(source[i]);
     }
 
     List<VectorSearchResult<TRecord>> searchText(

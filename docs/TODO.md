@@ -148,6 +148,14 @@ Do not open an int8 issue. #8 already exists.
 
 int8, LZ4, memory-mapped files, `Half` as the STDIO format, changing `ChunkRecord.Embedding`, changing the generator, changing `vector(float)`, AspNet, symbol-name pooling, scoring outside the collection lock beyond the widen buffer, a `Vector128` kernel.
 
+## Grounding (G1)
+
+Microsoft Learn ([choose a type](https://learn.microsoft.com/dotnet/standard/floating-point#choose-a-type)) documents `BFloat16` as an 8-bit exponent with 7 explicit significand bits, same range class as `float`, introduced in .NET 11. `Half` tops out near 65504. `TensorPrimitives.CosineSimilarity` is `ReadOnlySpan<float>` only (`System.Numerics.Tensors` v11).
+
+The Learn-cited BCL source (`BFloat16.cs` explicit `float` operator) rounds midpoint-to-even; it does not shift-truncate. `BFloat16.CreateTruncating(float)` calls that cast. `float.CreateTruncating(BFloat16)` is `(float)value`, which is the `<< 16` widen. The issue parenthetical "truncation of the low 16 bits" is stale relative to that source. The acceptance criterion is `(float)(BFloat16)original`, so the store keeps `CreateTruncating` and the test pins the cast, including a midpoint value (`0x3F818000`) where round-to-even differs from a raw shift. No human decision: implementing a bit-shift narrow would fail the acceptance criterion.
+
+Code-memory impact: `searchVectors` is called only from `search` in the same file. Downstream of chunk search is `SemanticSearchService` → `StorageService.SearchChunksAsync`, plus `SqlQueryService.queryVectorAsync` via reflection. None of those name `T`. Float tests stay on `InMemoryVectorStore`.
+
 ## GitHub issues log
 
 - (none yet)

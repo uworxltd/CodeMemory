@@ -2,6 +2,7 @@ using CodeMemory.Mcp.Storage;
 using CodeMemory.Storage;
 using System.Numerics;
 using System.Numerics.Tensors;
+using System.Runtime.CompilerServices;
 
 namespace CodeMemory.Tests.Storage;
 
@@ -84,42 +85,125 @@ public sealed class InMemoryVectorStoreLayoutTests
     }
 
     [Test]
-    public async Task GetAsync_BFloat16Store_ReadsFiniteFloat()
+    public async Task GetAsync_BFloat16Store_MatchesBclCastNotOriginalLowBits()
     {
         var store = new InMemoryVectorStore<BFloat16>();
         var collection = store.GetCollection<string, ChunkRecord>("chunks");
-        await collection.UpsertAsync(new ChunkRecord
+        var original = new float[]
         {
-            Id = "a",
-            Content = "x",
-            Embedding = new float[] { 1f, -0.5f, 0.25f }
-        });
+            0.1f,
+            -2f,
+            BitConverter.UInt32BitsToSingle(0x007F0001),
+            BitConverter.UInt32BitsToSingle(0x3F818000)
+        };
+        await collection.UpsertAsync(new ChunkRecord { Id = "a", Content = "x", Embedding = original });
 
         var got = await collection.GetAsync("a");
         Assert.That(got, Is.Not.Null);
-        Assert.That(got!.Embedding.HasValue, Is.True);
-        Assert.That(float.IsFinite(got.Embedding!.Value.Span[0]), Is.True);
-        Assert.That(float.IsFinite(got.Embedding.Value.Span[1]), Is.True);
-        Assert.That(float.IsFinite(got.Embedding.Value.Span[2]), Is.True);
+        var actual = got!.Embedding!.Value.ToArray();
+        var expected = Widened(original);
+        for (var i = 0; i < original.Length; i++)
+            Assert.That(BFloat16.CreateTruncating(original[i]), Is.EqualTo((BFloat16)original[i]));
+
+        Assert.That(actual, Is.EqualTo(expected));
+        Assert.That(actual, Is.Not.EqualTo(original));
     }
 
     [Test]
-    public async Task SearchAsync_BFloat16Store_Throws()
+    public async Task GetAsync_BFloat16Store_MagnitudeAbove65504_StaysFiniteUnlikeHalf()
     {
         var store = new InMemoryVectorStore<BFloat16>();
         var collection = store.GetCollection<string, ChunkRecord>("chunks");
-        await collection.UpsertAsync(new ChunkRecord
-        {
-            Id = "a",
-            Content = "x",
-            Embedding = new float[] { 1f, 0f, 0f }
-        });
+        var original = new float[] { 100_000f, -70_000f, 1f };
+        await collection.UpsertAsync(new ChunkRecord { Id = "a", Content = "x", Embedding = original });
 
-        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+        var got = await collection.GetAsync("a");
+        Assert.That(got, Is.Not.Null);
+        var actual = got!.Embedding!.Value.Span;
+        Assert.That(float.IsFinite(actual[0]), Is.True);
+        Assert.That(float.IsFinite(actual[1]), Is.True);
+        Assert.That(actual[0], Is.EqualTo((float)(BFloat16)original[0]));
+        Assert.That(actual[1], Is.EqualTo((float)(BFloat16)original[1]));
+        Assert.That(float.IsFinite((float)(Half)original[0]), Is.False);
+    }
+
+    [Test]
+    public async Task SearchAsync_BFloat16Store_MatchesWidenedCosineNotOriginal()
+    {
+        var store = new InMemoryVectorStore<BFloat16>();
+        var collection = store.GetCollection<string, ChunkRecord>("chunks");
+        var near = new float[] { 0.1f, 3f, 0.25f };
+        var far = new float[] { -4f, 0.5f, 2f };
+        var query = new float[] { 0.1f, 1f, 0f };
+        await collection.UpsertAsync(new ChunkRecord { Id = "near", Content = "near", Embedding = near });
+        await collection.UpsertAsync(new ChunkRecord { Id = "far", Content = "far", Embedding = far });
+
+        var results = new List<(string Id, double? Score)>();
+        await foreach (var hit in collection.SearchAsync(new ReadOnlyMemory<float>(query), 2))
+            results.Add((hit.Record.Id, hit.Score));
+
+        var widenedNear = Widened(near);
+        var expected = (double)TensorPrimitives.CosineSimilarity(query, widenedNear);
+        var exact = (double)TensorPrimitives.CosineSimilarity(query, near);
+        Assert.That(widenedNear, Is.Not.EqualTo(near));
+        Assert.That(expected, Is.Not.EqualTo(exact));
+        Assert.That(results, Has.Count.EqualTo(2));
+        Assert.That(results[0].Id, Is.EqualTo("near"));
+        Assert.That(results[0].Score, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task SearchAsync_BFloat16Store_WideDimension_MatchesWidenedCosine()
+    {
+        const int dim = 1537;
+        var store = new InMemoryVectorStore<BFloat16>();
+        var collection = store.GetCollection<string, ChunkRecord>("chunks");
+        var stored = new float[dim];
+        var query = new float[dim];
+        stored[0] = 0.1f;
+        stored[dim - 1] = 2f;
+        query[0] = 0.1f;
+        query[1] = 1f;
+        await collection.UpsertAsync(new ChunkRecord { Id = "a", Content = "a", Embedding = stored });
+
+        var results = new List<(string Id, double? Score)>();
+        await foreach (var hit in collection.SearchAsync(new ReadOnlyMemory<float>(query), 1))
+            results.Add((hit.Record.Id, hit.Score));
+
+        var expected = (double)TensorPrimitives.CosineSimilarity(query, Widened(stored));
+        Assert.That(results, Has.Count.EqualTo(1));
+        Assert.That(results[0].Score, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task UpsertAsync_BFloat16Store_StoresTwoBytesPerDimension()
+    {
+        const int count = 8;
+        const int dim = 4;
+        var narrow = new InMemoryVectorStore<BFloat16>();
+        var wide = new InMemoryVectorStore();
+        var narrowCollection = narrow.GetCollection<string, ChunkRecord>("chunks", VectorSchema.CreateChunkDefinition(dim));
+        var wideCollection = wide.GetCollection<string, ChunkRecord>("chunks", VectorSchema.CreateChunkDefinition(dim));
+        for (var i = 0; i < count; i++)
         {
-            await foreach (var unused in collection.SearchAsync<ReadOnlyMemory<float>>(new float[] { 1f, 0f, 0f }, 1))
-                _ = unused;
-        });
+            var embedding = new float[] { i, 1f, 0f, 0.5f };
+            await narrowCollection.UpsertAsync(new ChunkRecord { Id = "c" + i, Content = "c", Embedding = embedding });
+            await wideCollection.UpsertAsync(new ChunkRecord { Id = "c" + i, Content = "c", Embedding = embedding });
+        }
+
+        var narrowBuffer = narrow.EmbeddingBuffer("chunks");
+        var wideBuffer = wide.EmbeddingBuffer("chunks");
+        Assert.That(Unsafe.SizeOf<BFloat16>(), Is.EqualTo(2));
+        Assert.That(narrowBuffer.Length, Is.EqualTo(wideBuffer.Length));
+        Assert.That(narrowBuffer.Length * Unsafe.SizeOf<BFloat16>() * 2, Is.EqualTo(wideBuffer.Length * Unsafe.SizeOf<float>()));
+    }
+
+    static float[] Widened(float[] original)
+    {
+        var widened = new float[original.Length];
+        for (var i = 0; i < original.Length; i++)
+            widened[i] = (float)(BFloat16)original[i];
+        return widened;
     }
 
     [Test]
