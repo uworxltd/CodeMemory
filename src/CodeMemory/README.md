@@ -1,5 +1,7 @@
 # CodeMemory
 
+[![NuGet](https://badgen.net/nuget/v/CodeMemory)](https://www.nuget.org/packages/CodeMemory)
+
 Library for indexing a repository into a caller-supplied vector store and querying symbols, relationships, and chunks.
 
 The STDIO MCP host, the in-memory store, the default n-gram embedding generator, and SQL over the index are not in this package. They live in the `CodeMemory.Mcp` host. The `@uworx/code-memory` npm package downloads and runs that host.
