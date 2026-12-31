@@ -2478,7 +2478,8 @@ public sealed class SqlQueryService
             bool isVectorSearch = SqlQueryService.isVectorSearch(orderBy);
 
             bool hasAggregates = parsedColumns.Any(c => c.IsAggregate);
-            bool needsFullFetch = hasGroupBy || hasAggregates || hasDistinct;
+            bool hasOrderBy = orderBy?.Expressions is { Count: > 0 };
+            bool needsFullFetch = hasGroupBy || hasAggregates || hasDistinct || hasOrderBy;
             int fetchTop = needsFullFetch ? int.MaxValue : top;
 
             List<Dictionary<string, object?>> result;
