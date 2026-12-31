@@ -20,6 +20,11 @@ trim_trailing_whitespace = false
 # C# files
 [*.cs]
 
+# Using directives. Match the sort already committed: System is not forced first, groups are not separated.
+# Applied by dotnet format style (IDE0055), not by the whitespace gate.
+dotnet_sort_system_directives_first = false
+dotnet_separate_import_directive_groups = false
+
 # New line preferences
 csharp_new_line_before_open_brace = all
 csharp_new_line_before_else = true

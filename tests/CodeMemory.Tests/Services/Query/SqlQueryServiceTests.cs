@@ -1,7 +1,7 @@
-using CodeMemory.Mcp.SqlQuery;
-using CodeMemory.Storage;
 using CodeMemory.Mcp.Embeddings;
+using CodeMemory.Mcp.SqlQuery;
 using CodeMemory.Mcp.Storage;
+using CodeMemory.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Services.Query;

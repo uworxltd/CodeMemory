@@ -233,11 +233,13 @@ MCP tools use three patterns — follow the one matching your return type:
 ## Code Style
 
 - `.editorconfig` at repo root is authoritative; follow it over any convention below.
-- **Formatting workflow:** run `dotnet format CodeMemory.slnx whitespace` before committing. Before pushing or opening a PR, run `dotnet format CodeMemory.slnx whitespace --verify-no-changes --no-restore`. `.gitattributes` checks out CRLF so that command agrees with `.editorconfig` on Linux. Release Readiness (`.github/workflows/release-readiness.yml`) is a daily 06:00 UTC check only — it does not run on pull requests or on `main`. The format gate is whitespace-only — do not run full `dotnet format` or `dotnet format analyzers` expecting a clean tree; analyzer diagnostics are a build concern, not this gate.
+- **Formatting workflow:** run `dotnet format CodeMemory.slnx whitespace` before committing. Before pushing or opening a PR, run `dotnet format CodeMemory.slnx whitespace --verify-no-changes --no-restore`. The gate is intentionally whitespace-only. Do not run full `dotnet format` or `dotnet format analyzers` expecting a clean tree; analyzer diagnostics belong to the build, not this gate. Import order is `dotnet_sort_system_directives_first = false` and `dotnet_separate_import_directive_groups = false` in `.editorconfig`. That is a style fix (`dotnet format style`), not this gate. `.gitattributes` checks out CRLF so the verify command agrees with `.editorconfig` on Linux. Release Readiness (`.github/workflows/release-readiness.yml`) runs `dotnet format CodeMemory.slnx whitespace --verify-no-changes` daily at 06:00 UTC only. It is not a pull-request or `main` gate, so the local verify is what keeps a push clean.
 - **Private fields:** `camelCase` without `_` prefix (`logger`, not `_logger`).
 - **Member ordering:** inner classes → constructors → properties → methods; static before instance; private → protected → internal → public.
 - **Primary constructors:** preferred for service/DI classes over classic constructor with field assignment.
 - **Sealed by default:** use `sealed class` for non-abstract classes unless inheritance is explicitly designed.
+- **Visibility:** start at C#'s implicit default (`class`, `record`, `struct`, `enum` are internal). Make a type `public` only when a real consumer fails to compile without it. Do not broaden visibility "just in case". Tests reach internals through the existing `InternalsVisibleTo` (`CodeMemory.Tests` on `CodeMemory` and `CodeMemory.Mcp`). This repo's `.editorconfig` suggests explicit modifiers (`dotnet_style_require_accessibility_modifiers = for_non_interface_members`), so write `internal` on internal types — do not omit it, and do not promote a type to `public` to satisfy that suggestion.
+- **Public means supported surface:** `public` types and members are intentional API. Keep that surface small and do not expose implementation helpers. `CodeMemory.Mcp` sets `GenerateDocumentationFile`, so public APIs there need XML docs (CS1591).
 - **Collection expressions:** `[]` for empty/static collections; `new List<T>()` or `new Dictionary<K,V>()` for mutable ones.
 - **Nullable reference types:** enabled; do not introduce avoidable warnings.
 - **Omit braces** from single-line `if`/`else` bodies when the body fits one line and is on the same line as the condition.
@@ -245,6 +247,10 @@ MCP tools use three patterns — follow the one matching your return type:
 - **No Hungarian notation** — no prefixes encoding scope or mutability.
 - **`readonly` fields:** All DI-injected services.
 - **MCP tool return types:** Always use typed records/classes, never `string`. The MCP SDK serializes typed returns automatically into the JSON-RPC envelope. Manual `JsonSerializer.Serialize` + `string` return bypasses SDK serialization, swallows exceptions into success responses instead of proper JSON-RPC errors, and hides the response schema from `tools/list`. Define result types in the tool file (like `SqlQueryResult`) or under `Mcp/Models/` for shared types.
+- **`ReadOnlyMemory<T>?`:** `HasValue` is true for empty memory. Check `.Length > 0` before treating it as present, and before slicing a mask or buffer.
+- **Generic static constraints:** do not put `where T : struct` on a static method of a generic class (CS0080). Validate at runtime and throw a clear exception.
+- **`MemoryMarshal.Cast`:** only when `T` is unmanaged. Do not use it as a generic conversion. Do not pass `Span<T>` to `MethodInfo.Invoke` — convert to an array first.
+- **Equality:** if a type defines `==` / `!=`, also override `Equals` and `GetHashCode`.
 
 ## DI Conventions
 

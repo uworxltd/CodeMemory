@@ -1,5 +1,5 @@
-using CodeMemory.Storage;
 using CodeMemory.Mcp.Storage;
+using CodeMemory.Storage;
 using System.Diagnostics;
 
 namespace CodeMemory.Tests.Services.Query;

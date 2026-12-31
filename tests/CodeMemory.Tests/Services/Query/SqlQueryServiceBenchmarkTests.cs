@@ -1,9 +1,9 @@
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
-using CodeMemory.Mcp.SqlQuery;
-using CodeMemory.Storage;
 using CodeMemory.Mcp.Embeddings;
+using CodeMemory.Mcp.SqlQuery;
 using CodeMemory.Mcp.Storage;
+using CodeMemory.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 
