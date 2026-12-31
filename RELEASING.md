@@ -6,7 +6,7 @@ CodeMemory is released in three channels that share the same version number:
 
 1. **GitHub Release** — self-contained binaries for each platform (triggered by git tag)
 2. **NuGet package** (`CodeMemory`) — the library, for `PackageReference` consumers (triggered by the same git tag)
-3. **NPM package** (`@uworx/code-memory`) — CLI wrapper that downloads the platform-specific binary on install
+3. **NPM package** (`@uworx/code-memory`) — CLI wrapper that downloads the platform-specific binary on first run
 
 ## Step-by-Step
 
@@ -62,7 +62,7 @@ The launcher downloads the matching binary from:
 
 ### 5. Confirm the NuGet publish
 
-The **NuGet** job in `.github/workflows/cd.yml` pushes the library package. It does not publish `CodeMemory.Mcp`. Confirm `CodeMemory` at the tag version on nuget.org. The package is `net11.0` and includes `runtimes/win-x64/native/tree-sitter-kotlin.dll`.
+The **NuGet** job in `.github/workflows/cd.yml` pushes the library package. It does not publish `CodeMemory.Mcp`. Confirm `CodeMemory` at the tag version on nuget.org. The gallery readme is the packed `src/CodeMemory/README.md`; it does not change until that job publishes. The package is `net11.0` and includes `runtimes/win-x64/native/tree-sitter-kotlin.dll`.
 
 Before the first tag from this repo, add a [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) policy on the `khurram-uworx` nuget.org account (the same account `NuGet/login` uses):
 

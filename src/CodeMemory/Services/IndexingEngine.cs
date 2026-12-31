@@ -412,34 +412,33 @@ public sealed class IndexingEngine
         var (symbolExtractor, relationshipExtractor) = extractors[effectiveLang];
         var symbols = symbolExtractor.Extract(result, relativePath);
 
-        if (symbols.Count == 0)
-        {
-            logger.LogDebug("No symbols extracted from: {Path}", relativePath);
-            return new FileIndexResult(filePath, [], [], []);
-        }
-
         var fullNameToGuid = new Dictionary<string, string>(symbols.Count);
         var symbolRecords = new List<SymbolRecord>(symbols.Count);
-
-        foreach (var s in symbols)
-        {
-            var guid = Guid.NewGuid().ToString("N");
-            fullNameToGuid[s.FullName] = guid;
-            symbolRecords.Add(mapToSymbolRecord(s, guid));
-        }
-
         var relationshipRecords = new List<RelationshipRecord>();
-        try
+
+        if (symbols.Count == 0)
+            logger.LogDebug("No symbols extracted from: {Path}", relativePath);
+        else
         {
-            var relationships = relationshipExtractor.ExtractRelationships(result, symbols, relativePath);
-            relationshipRecords = relationships
-                .Where(r => fullNameToGuid.ContainsKey(r.SourceSymbolId) && fullNameToGuid.ContainsKey(r.TargetSymbolId))
-                .Select(r => mapToRelationshipRecord(r, fullNameToGuid))
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Relationship extraction failed for {Path}", relativePath);
+            foreach (var s in symbols)
+            {
+                var guid = Guid.NewGuid().ToString("N");
+                fullNameToGuid[s.FullName] = guid;
+                symbolRecords.Add(mapToSymbolRecord(s, guid));
+            }
+
+            try
+            {
+                var relationships = relationshipExtractor.ExtractRelationships(result, symbols, relativePath);
+                relationshipRecords = relationships
+                    .Where(r => fullNameToGuid.ContainsKey(r.SourceSymbolId) && fullNameToGuid.ContainsKey(r.TargetSymbolId))
+                    .Select(r => mapToRelationshipRecord(r, fullNameToGuid))
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Relationship extraction failed for {Path}", relativePath);
+            }
         }
 
         var fileText = result.FileText;

@@ -86,6 +86,7 @@ node ./node_modules/@uworx/code-memory/download-binary.js
 | `sql_query` | SQL queries over indexed data - SELECT/WHERE/ORDER BY/GROUP BY/HAVING, CTEs, derived tables, aggregates, vector search via `ORDER BY Similarity DESC` |
 | `rescan_repository` | Trigger full re-index (clear all data, re-scan, re-store). Optional `excludePatterns` (gitignore-style, comma-separated, one-shot - durable excludes belong in `.gitignore`) |
 | `get_repository_root` | Returns the root path of the currently active repository |
+| `init_repository` | Create `.codememory.json` with defaults and add it to `.gitignore` |
 
 All tools return structured JSON.
 
