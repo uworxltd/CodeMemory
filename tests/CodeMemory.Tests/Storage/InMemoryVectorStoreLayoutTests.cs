@@ -147,6 +147,30 @@ public sealed class InMemoryVectorStoreLayoutTests
     }
 
     [Test]
+    public async Task UpsertAsync_AfterPublishedSearch_CopiesBuffer()
+    {
+        var store = new InMemoryVectorStore();
+        var collection = store.GetCollection<string, ChunkRecord>("chunks");
+        var original = new float[] { 1f, 0f, 0f };
+        await collection.UpsertAsync(new ChunkRecord { Id = "a", Content = "a", Embedding = original });
+        var published = store.EmbeddingBuffer("chunks");
+
+        var hits = new List<(string Id, double? Score)>();
+        await foreach (var hit in collection.SearchAsync(new ReadOnlyMemory<float>(original), 1))
+            hits.Add((hit.Record.Id, hit.Score));
+
+        await collection.UpsertAsync(new ChunkRecord { Id = "a", Content = "a", Embedding = new float[] { 0f, 1f, 0f } });
+        var copied = store.EmbeddingBuffer("chunks");
+        Assert.That(copied, Is.Not.SameAs(published));
+
+        await collection.UpsertAsync(new ChunkRecord { Id = "a", Content = "a", Embedding = new float[] { 0f, 0f, 1f } });
+        Assert.That(store.EmbeddingBuffer("chunks"), Is.SameAs(copied));
+
+        var expected = (double)TensorPrimitives.CosineSimilarity(original, original);
+        Assert.That(hits[0].Score, Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task UpsertAsync_MismatchedDimension_Throws()
     {
         var store = new InMemoryVectorStore();
