@@ -127,4 +127,15 @@ Fix commits, if a review finds a gap, are additive. Do not amend.
 
 ## Grounding
 
-Filled in after the plan commit, before implementation (Resistance G1). Implementation does not start until the human clears this plan.
+Resistance G1, after the plan commit, before implementation. Implementation does not start until the human clears this plan.
+
+Microsoft Learn ([floating-point](https://learn.microsoft.com/dotnet/standard/floating-point), [IBinaryFloatingPointIeee754](https://learn.microsoft.com/dotnet/api/system.numerics.ibinaryfloatingpointieee754-1?view=net-11.0), [BFloat16](https://learn.microsoft.com/dotnet/api/system.numerics.bfloat16?view=net-11.0), [TensorPrimitives.CosineSimilarity](https://learn.microsoft.com/dotnet/api/system.numerics.tensors.tensorprimitives.cosinesimilarity?view=net-11.0-pp)):
+
+- `IBinaryFloatingPointIeee754<T>` is the binary (radix-2) constraint. `IFloatingPointIeee754<T>` does not restrict the radix, so it admits `Decimal32`. The binary constraint is the one that rejects the decimal types. `BFloat16` implements it. `NFloat` also does; no allow-list, per the issue.
+- `BFloat16.CreateTruncating<TOther>` and `float.CreateTruncating<TOther>` exist. A throwaway probe (`C:\Users\khurram.aziz\AppData\Local\Temp\opencode\bfloat-probe`, not incorporated) confirmed `BFloat16.CreateTruncating(1.25f)` round-trips through `float.CreateTruncating` as a finite `1.25`, and `float.CreateTruncating(1.25f)` is identity. Not a reusable probe.
+- `TensorPrimitives.CosineSimilarity(ReadOnlySpan<float>, ReadOnlySpan<float>)` returns `float`. There is also `CosineSimilarity<T>` where `T : IRootFunctions<T>`. That generic overload would compile for `BFloat16` and is the slow path this issue must not call. Search must use the `float` overload only, behind `typeof(T) == typeof(float)`. Assign the `float` score to `double` the way the current store does, so scores match.
+- VectorData 11.1.0: `VectorStoreCollectionDefinition.Properties` includes `VectorStoreVectorProperty.Dimensions`. That is the collection dimension when `StorageService` passes `VectorSchema.CreateChunkDefinition`.
+
+Code-memory: the only production constructor of `InMemoryVectorStore` is `ServiceCollectionExtensions`. Twelve test sites construct it. `SqlQueryService` binds `GetAsync` (4 parameters, first is `Expression<>`) and generic `SearchAsync` (4 parameters) by reflection. Those signatures stay. Blast radius in the section above still matches.
+
+No new decision. The plan stands as written. Waiting on human clearance before implementation.
