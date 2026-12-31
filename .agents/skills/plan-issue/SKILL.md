@@ -36,18 +36,18 @@ skill.
 
 ## Inputs
 
-- The issue: number (`#N`), URL, or pasted title/body. Default repo: `khurram-uworx/CodeMemory`
+- The issue: number (`#N`), URL, or pasted title/body. Default repo: `uworxltd/CodeMemory`
   (override with an explicit `--repo owner/repo` if the human provides one).
 - If the human pastes a title/body without a number, first try
-  `gh issue list --repo khurram-uworx/CodeMemory --search <title>`; if it is not found, plan against
+  `gh issue list --repo uworxltd/CodeMemory --search <title>`; if it is not found, plan against
   the pasted text and state explicitly in the plan that it has no issue number.
 
 ## Workflow
 
 ### Phase 0 — Scope & fetch the issue
 
-- Fetch the issue: `gh issue view <n> --repo khurram-uworx/CodeMemory --json number,title,body,labels,state,milestone,comments,linkedPullRequests` (fall back to `--json number,title,body,labels,state` if a field is unsupported).
-- Check for related work: `gh issue list --repo khurram-uworx/CodeMemory --state open --search <topic>` and `gh pr list --repo khurram-uworx/CodeMemory --state open` for duplicates or linked PRs.
+- Fetch the issue: `gh issue view <n> --repo uworxltd/CodeMemory --json number,title,body,labels,state,milestone,comments,linkedPullRequests` (fall back to `--json number,title,body,labels,state` if a field is unsupported).
+- Check for related work: `gh issue list --repo uworxltd/CodeMemory --state open --search <topic>` and `gh pr list --repo uworxltd/CodeMemory --state open` for duplicates or linked PRs.
 - Restate the issue in your own words: explicit requirements, implicit requirements, constraints, acceptance criteria. If the issue is ambiguous, ask the human before planning.
 - Read the comments — decisions and follow-ups often live there.
 
@@ -174,7 +174,7 @@ Anything not verified, marked as assumed-with-risk.
 
 - Report the plan in chat: problem, recommended design, decision gates, blast radius (concise).
 - Offer to post the plan (or a condensed version) as a comment on the issue:
-  `gh issue comment <n> --repo khurram-uworx/CodeMemory --body-file docs/plan/issue-<n>-<slug>.md`.
+  `gh issue comment <n> --repo uworxltd/CodeMemory --body-file docs/plan/issue-<n>-<slug>.md`.
   Ask explicitly first.
 - Hand off execution to the `iterative-work` skill (branch, `docs/TODO.md`, commits). The human
   invokes it; do not start executing in this session.

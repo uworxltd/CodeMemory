@@ -13,13 +13,13 @@ decision or red flag is never resolved by assumption when the human can be asked
 ## Rules
 
 1. **Commit frequently** — after completing each discrete step (bug fix, feature addition, refactor, test update, etc.)
-2. **Never push** — commits are local only. The human pushes manually after reviewing changes outside the session.
+2. **Do not push unless the human confirmed** — commits stay local until then. An explicit instruction to push, or to update an existing PR, is that confirmation, including when it comes from the `execute-plan` command. Do not ask a second time.
 3. **Write clear commit messages** — describe what changed and why, in imperative mood.
 4. **Stage selectively** — only stage files relevant to the completed step, not unrelated changes.
 5. **Verify before committing** — run lint/typecheck/build/tests if available before each commit.
 6. **Ask before running tests** — `dotnet test` and other long-running verification commands require explicit human confirmation before starting (see AGENTS.md).
 7. **One logical change per commit** — don't bundle unrelated changes together.
-8. **Create GitHub issues during execution, not after** — as each task executes, if you find deferred work or a concern (known limitations, follow-ups, refactors) that is outside the current plan, create a tracked issue immediately via `gh issue create --repo khurram-uworx/CodeMemory` and record its number in the GitHub issues log in `docs/TODO.md`. Don't rely on memory or wait until the plan finishes — compaction can lose it.
+8. **Create GitHub issues during execution, not after** — as each task executes, if you find deferred work or a concern (known limitations, follow-ups, refactors) that is outside the current plan, create a tracked issue immediately via `gh issue create --repo uworxltd/CodeMemory` and record its number in the GitHub issues log in `docs/TODO.md`. Don't rely on memory or wait until the plan finishes — compaction can lose it.
 9. **Involve the human at decision points** — if a plan, grounding pass, review, or failure surfaces a decision or red flag, stop and ask rather than assume — especially when the blast radius is more than trivial. Quick wins are a warning sign, not the goal.
 
 ## Probe and harness lifecycle
@@ -52,11 +52,11 @@ When the work calls for a performance measurement, an A/B comparison, or an isol
 Persist the plan before executing so it is saved at highest fidelity, even if context is later lost.
 
 1. **Suggest/ask for the branch** — propose a short feature branch name (e.g., `khurram/<feature>`), ask the human to confirm, then create it off the current base (typically `main`): `git checkout -b <branch>`. Do not proceed until the human confirms the branch.
-2. **Write the plan to `docs/TODO.md` first** — document the problem, proposed changes (with code sketches where useful), verification steps, planned commit list, and a **GitHub issues log** (see below). Include the reminder: as each task executes, if you find deferred work or a concern, create a GitHub issue immediately (`gh issue create --repo khurram-uworx/CodeMemory`) and record its number in the log — don't rely on memory or wait until the end of the plan, as compaction during execution can lose important items. Commit it as its own logical unit (`docs: plan <work> in TODO.md`).
+2. **Write the plan to `docs/TODO.md` first** — document the problem, proposed changes (with code sketches where useful), verification steps, planned commit list, and a **GitHub issues log** (see below). Include the reminder: as each task executes, if you find deferred work or a concern, create a GitHub issue immediately (`gh issue create --repo uworxltd/CodeMemory`) and record its number in the log — don't rely on memory or wait until the end of the plan, as compaction during execution can lose important items. Commit it as its own logical unit (`docs: plan <work> in TODO.md`).
 3. **Ground the plan (Resistance G1)** — immediately after the plan commit, and before any implementation, ground the plan via the microsoft-learn MCP server and codebase navigation (code-memory MCP), and state the blast radius (see "Grounding the plan"). If grounding surfaces any decision to make, any red flag, or any assumption that needs resolving, **stop and involve the human** — never resolve it by assumption. Implementation begins only after the human clears the plan (as written or amended).
 4. **Execute iteratively** — complete one logical change at a time, committing after each (see Workflow below). Ask before running `dotnet test`.
 5. **Review and conclude (Resistance G2)** — before deleting `docs/TODO.md`, run the two pre-deletion reviews — (a) the branch work as a whole, and (b) the branch work against `docs/TODO.md` (see "Branch review (from a distance)"). Only when both clear, remove the plan and commit the removal (`git rm docs/TODO.md` → `docs: remove TODO.md — plan executed`). If a review surfaces an issue, fix it as an additional commit and re-run both reviews; if a decision is needed with more than trivial blast radius, involve the human. Leave the plan in place only if an item is still pending.
-6. **Offer push + PR** — report the completed work, then offer to push the branch and create (or update) a pull request. Ask explicitly; do not push or open a PR without the human's confirmation. Push remains human-controlled by default.
+6. **Push only after confirmation** — if the human has not already said to push or to update the PR, report the completed work and ask. If they have (including via `execute-plan`), push and create or update the PR. Do not ask again.
 
 ## Resistance gates (proper engineering, not quick wins)
 
@@ -85,7 +85,7 @@ not a re-run of step-by-step work.
 
 ### (a) The branch work as a whole
 
-1. **Re-read each issue spec** — `gh issue view <n> --repo khurram-uworx/CodeMemory` and compare the problem/root cause/acceptance criteria against the corresponding commit. Ask per issue:
+1. **Re-read each issue spec** — `gh issue view <n> --repo uworxltd/CodeMemory` and compare the problem/root cause/acceptance criteria against the corresponding commit. Ask per issue:
    - Is the root cause actually fixed (not just the symptom)?
    - Are **all** acceptance criteria met, literally?
    - Is the fix minimal and scoped, with no unrelated changes bundled in?
@@ -110,7 +110,7 @@ Read the plan top to bottom and map every item to landed, verified work:
 
 - **Fix before deleting** — if either review surfaces a real gap, fix it properly (regression test + CHANGELOG if the public contract changed) as an **additional commit** on the same branch, then re-run both reviews. Breaking changes are acceptable while the library is early — prefer correctness over preserving a wrong contract, but if the blast radius is more than trivial, confirm the direction with the human first.
 - **Escalate decisions** — never resolve a review finding by assumption. If the right call is not unambiguous, stop and ask the human.
-- **Dispose of residual concerns** — anything real but out of scope → create a GitHub issue immediately (`gh issue create --repo khurram-uworx/CodeMemory`) and record it in the issues log; never hold it in memory.
+- **Dispose of residual concerns** — anything real but out of scope → create a GitHub issue immediately (`gh issue create --repo uworxltd/CodeMemory`) and record it in the issues log; never hold it in memory.
 - **Conclude** — only once both reviews clear does the workflow delete `docs/TODO.md` and move on to "Offer push + PR".
 
 ## GitHub issues log
@@ -123,7 +123,7 @@ Include this section in every `docs/TODO.md` plan and keep it updated as work pr
 - [ ] #NNN — one-line description (created while working on <task>)
 ```
 
-- Create the issue at discovery time via `gh issue create --repo khurram-uworx/CodeMemory`, then record the issue number here.
+- Create the issue at discovery time via `gh issue create --repo uworxltd/CodeMemory`, then record the issue number here.
 - If the issue already exists, reference its number instead of creating a duplicate.
 - The log also feeds the final review — confirm each captured issue is still relevant before removing `docs/TODO.md`.
 
@@ -164,7 +164,7 @@ never called, resulting in null gradients for the parameter.
 2. Ask the human before running `dotnet test` or any long-running verification command
 3. `git status` to see changed files
 4. `git diff` to review changes
-5. Capture deferred work — scan the step for anything worth doing later (limitations, follow-ups, concerns). If found, create a GitHub issue now (`gh issue create --repo khurram-uworx/CodeMemory`) and record it in the GitHub issues log in `docs/TODO.md`; never hold it in memory.
+5. Capture deferred work — scan the step for anything worth doing later (limitations, follow-ups, concerns). If found, create a GitHub issue now (`gh issue create --repo uworxltd/CodeMemory`) and record it in the GitHub issues log in `docs/TODO.md`; never hold it in memory.
 6. `git add <specific files>` — stage only the files for this step
 7. `git commit -m "<message>"`
 8. Report to the human what was committed (without pushing)
@@ -190,7 +190,7 @@ A failing test is an opportunity to assess the root cause properly — not a sig
 
 ## What NOT to do
 
-- Do NOT use `git push` at any point
+- Do NOT use `git push` unless the human has explicitly confirmed (see rule 2)
 - Do NOT amend previous commits unless explicitly asked
 - Do NOT use interactive rebase or squash
 - Do NOT commit secrets, keys, or credentials
