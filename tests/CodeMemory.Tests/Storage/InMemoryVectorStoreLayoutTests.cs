@@ -157,6 +157,28 @@ public sealed class InMemoryVectorStoreLayoutTests
     }
 
     [Test]
+    public async Task SearchAsync_ZeroVector_OmitsNanAndKeepsOtherRow()
+    {
+        var query = new float[] { 1f, 0f, 0f };
+        await AssertOmitsZero(new InMemoryVectorStore(), query);
+        await AssertOmitsZero(new InMemoryVectorStore<BFloat16>(), query);
+    }
+
+    static async Task AssertOmitsZero<T>(InMemoryVectorStore<T> store, float[] query)
+        where T : struct, IBinaryFloatingPointIeee754<T>
+    {
+        var collection = store.GetCollection<string, ChunkRecord>("chunks");
+        await collection.UpsertAsync(new ChunkRecord { Id = "zero", Content = "z", Embedding = new float[] { 0f, 0f, 0f } });
+        await collection.UpsertAsync(new ChunkRecord { Id = "near", Content = "n", Embedding = new float[] { 1f, 0f, 0f } });
+
+        var results = new List<string>();
+        await foreach (var hit in collection.SearchAsync(new ReadOnlyMemory<float>(query), 2))
+            results.Add(hit.Record.Id);
+
+        Assert.That(results, Is.EqualTo(new[] { "near" }));
+    }
+
+    [Test]
     public async Task SearchAsync_BFloat16Store_WideDimension_MatchesWidenedCosine()
     {
         const int dim = 1537;

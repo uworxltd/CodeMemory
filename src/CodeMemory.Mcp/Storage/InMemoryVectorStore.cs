@@ -837,25 +837,18 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                 cancellationToken.ThrowIfCancellationRequested();
                 var row = snapshot.AsSpan(slot * dim, dim);
                 double score;
-                try
+                if (typeof(T) == typeof(float))
+                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, MemoryMarshal.Cast<T, float>(row));
+                else if (typeof(T) == typeof(BFloat16))
                 {
-                    if (typeof(T) == typeof(float))
-                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, MemoryMarshal.Cast<T, float>(row));
-                    else if (typeof(T) == typeof(BFloat16))
-                    {
-                        BFloat16Bits.Widen(MemoryMarshal.Cast<T, BFloat16>(row), widened);
-                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
-                    }
-                    else
-                    {
-                        for (var i = 0; i < row.Length; i++)
-                            widened[i] = float.CreateTruncating(row[i]);
-                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
-                    }
+                    BFloat16Bits.Widen(MemoryMarshal.Cast<T, BFloat16>(row), widened);
+                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
                 }
-                catch
+                else
                 {
-                    continue;
+                    for (var i = 0; i < row.Length; i++)
+                        widened[i] = float.CreateTruncating(row[i]);
+                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
                 }
 
                 if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
