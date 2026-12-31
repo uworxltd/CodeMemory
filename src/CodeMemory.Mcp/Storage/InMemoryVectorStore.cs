@@ -2,31 +2,49 @@ using Microsoft.Extensions.VectorData;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Numerics.Tensors;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace CodeMemory.Mcp.Storage;
 
-file static class VectorStoreSchema
+file static class RecordLayout<TRecord>
+    where TRecord : class
 {
-    public static PropertyInfo GetKeyProperty<TRecord>()
+    static readonly HashSet<string> pooledNames = new(StringComparer.Ordinal)
     {
-        var type = typeof(TRecord);
-        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        "FilePath",
+        "Language",
+        "Kind",
+        "RelationshipType"
+    };
+
+    public static readonly PropertyInfo Key = GetKey();
+    public static readonly PropertyInfo? Vector = GetVector();
+    public static readonly PropertyInfo[] Pooled = GetStrings(pooled: true);
+    public static readonly PropertyInfo[] Utf8 = GetStrings(pooled: false);
+    public static readonly PropertyInfo[] Scalars = GetScalars();
+
+    public static bool IsPooled(string propertyName) => pooledNames.Contains(propertyName);
+
+    static PropertyInfo GetKey()
+    {
+        foreach (var prop in typeof(TRecord).GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (prop.GetCustomAttribute<VectorStoreKeyAttribute>() is not null)
                 return prop;
         }
 
         throw new InvalidOperationException(
-            $"Type '{type.FullName}' does not have a property marked with [VectorStoreKey].");
+            $"Type '{typeof(TRecord).FullName}' does not have a property marked with [VectorStoreKey].");
     }
 
-    public static PropertyInfo? GetVectorProperty<TRecord>()
+    static PropertyInfo? GetVector()
     {
-        var type = typeof(TRecord);
-        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        foreach (var prop in typeof(TRecord).GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (prop.GetCustomAttribute<VectorStoreVectorAttribute>() is not null)
                 return prop;
@@ -35,25 +53,102 @@ file static class VectorStoreSchema
         return null;
     }
 
-    public static IReadOnlyList<PropertyInfo> GetTextSearchableProperties<TRecord>()
+    static PropertyInfo[] GetStrings(bool pooled)
     {
-        var type = typeof(TRecord);
         var result = new List<PropertyInfo>();
-
-        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        foreach (var prop in typeof(TRecord).GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            var attr = prop.GetCustomAttribute<VectorStoreDataAttribute>();
-            if (attr is not null && attr.IsFullTextIndexed && prop.PropertyType == typeof(string))
+            if (prop == Key || prop == Vector || !prop.CanWrite || prop.PropertyType != typeof(string))
+                continue;
+
+            if (pooledNames.Contains(prop.Name) == pooled)
                 result.Add(prop);
         }
 
-        if (result.Count == 0)
-            foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-                if (prop.PropertyType == typeof(string))
-                    result.Add(prop);
-
-        return result;
+        return result.ToArray();
     }
+
+    static PropertyInfo[] GetScalars()
+    {
+        var result = new List<PropertyInfo>();
+        foreach (var prop in typeof(TRecord).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (prop == Key || prop == Vector || !prop.CanWrite || prop.PropertyType == typeof(string))
+                continue;
+
+            result.Add(prop);
+        }
+
+        return result.ToArray();
+    }
+}
+
+file sealed class ByteArrayComparer : IEqualityComparer<byte[]>
+{
+    public static readonly ByteArrayComparer Ordinal = new();
+
+    public bool Equals(byte[]? x, byte[]? y)
+    {
+        if (ReferenceEquals(x, y))
+            return true;
+
+        if (x is null || y is null || x.Length != y.Length)
+            return false;
+
+        return x.AsSpan().SequenceEqual(y);
+    }
+
+    public int GetHashCode(byte[] obj)
+    {
+        var hash = new HashCode();
+        hash.AddBytes(obj);
+        return hash.ToHashCode();
+    }
+}
+
+file sealed class Utf8Pool
+{
+    readonly Dictionary<byte[], int> index = new(ByteArrayComparer.Ordinal);
+    readonly List<byte[]> values = [];
+
+    public int Count => values.Count;
+
+    public int Intern(string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        if (index.TryGetValue(bytes, out var id))
+            return id;
+
+        id = values.Count;
+        values.Add(bytes);
+        index[bytes] = id;
+        return id;
+    }
+
+    public string GetString(int id) => Encoding.UTF8.GetString(values[id]);
+
+    public void Clear()
+    {
+        index.Clear();
+        values.Clear();
+    }
+}
+
+file sealed class StoredRow
+{
+    public int EmbeddingSlot = -1;
+    public int[] PoolIds = [];
+    public byte[]?[] Utf8 = [];
+    public object?[] Scalars = [];
+}
+
+internal interface ICollectionProbe<TElement>
+    where TElement : struct
+{
+    TElement[] EmbeddingBuffer { get; }
+    int Dimension { get; }
+    int LiveSlots { get; }
+    int DistinctPooled(string propertyName);
 }
 
 /// <summary>
@@ -64,7 +159,8 @@ file static class VectorStoreSchema
 /// reference behavior for custom vector store providers. It is not durable across
 /// process restarts.
 /// </remarks>
-internal sealed class InMemoryVectorStore : VectorStore
+internal class InMemoryVectorStore<T> : VectorStore
+    where T : struct, IBinaryFloatingPointIeee754<T>
 {
     readonly ConcurrentDictionary<string, object> collections = new(StringComparer.Ordinal);
     readonly object gate = new();
@@ -83,14 +179,14 @@ internal sealed class InMemoryVectorStore : VectorStore
         {
             if (collections.TryGetValue(name, out collection))
             {
-                if (collection is InMemoryVectorStoreCollection<TKey, TRecord> typed)
+                if (collection is InMemoryVectorStoreCollection<TKey, TRecord, T> typed)
                     return typed;
 
                 throw new VectorStoreException(
                     $"Collection '{name}' already exists with a different record type.");
             }
 
-            var newCollection = new InMemoryVectorStoreCollection<TKey, TRecord>(name);
+            var newCollection = new InMemoryVectorStoreCollection<TKey, TRecord, T>(name, definition);
             collections[name] = newCollection;
             return newCollection;
         }
@@ -153,10 +249,34 @@ internal sealed class InMemoryVectorStore : VectorStore
     {
         ArgumentNullException.ThrowIfNull(serviceType);
 
-        if (serviceType == typeof(InMemoryVectorStore) || serviceType == typeof(VectorStore))
+        if (serviceType == typeof(VectorStore)
+            || serviceType == typeof(InMemoryVectorStore<T>)
+            || serviceType == GetType())
             return this;
 
         return null;
+    }
+
+    internal T[] EmbeddingBuffer(string collectionName) => Probe(collectionName).EmbeddingBuffer;
+
+    internal int EmbeddingDimension(string collectionName) => Probe(collectionName).Dimension;
+
+    internal int LiveEmbeddingSlots(string collectionName) => Probe(collectionName).LiveSlots;
+
+    internal int DistinctPooledStrings(string collectionName, string propertyName)
+        => Probe(collectionName).DistinctPooled(propertyName);
+
+    ICollectionProbe<T> Probe(string collectionName)
+    {
+        ArgumentNullException.ThrowIfNull(collectionName);
+
+        lock (gate)
+        {
+            if (collections.TryGetValue(collectionName, out var existing) && existing is ICollectionProbe<T> probe)
+                return probe;
+        }
+
+        throw new InvalidOperationException($"Collection '{collectionName}' was not found.");
     }
 
     /// <inheritdoc />
@@ -176,25 +296,77 @@ internal sealed class InMemoryVectorStore : VectorStore
     }
 }
 
-file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreCollection<TKey, TRecord>
+internal sealed class InMemoryVectorStore : InMemoryVectorStore<float>
+{
+}
+
+file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreCollection<TKey, TRecord>, ICollectionProbe<T>
     where TKey : notnull
     where TRecord : class
+    where T : struct, IBinaryFloatingPointIeee754<T>
 {
-    readonly ConcurrentDictionary<TKey, TRecord> records = new();
+    readonly Dictionary<TKey, StoredRow> records = new();
+    readonly Dictionary<string, Utf8Pool> pools = new(StringComparer.Ordinal);
+    readonly Stack<int> freeSlots = new();
     readonly string name;
+    readonly object sync = new();
+
+    T[] buffer = [];
+    int dimension;
+    int nextSlot;
+    int liveSlots;
     volatile bool deleted;
 
-    static readonly PropertyInfo keyProperty = VectorStoreSchema.GetKeyProperty<TRecord>();
-    static readonly PropertyInfo? vectorProperty = VectorStoreSchema.GetVectorProperty<TRecord>();
-    static readonly IReadOnlyList<PropertyInfo> textProperties = VectorStoreSchema.GetTextSearchableProperties<TRecord>();
-
-    public InMemoryVectorStoreCollection(string name)
+    public InMemoryVectorStoreCollection(string name, VectorStoreCollectionDefinition? definition)
     {
         this.name = name ?? throw new ArgumentNullException(nameof(name));
+        if (RecordLayout<TRecord>.Vector is not null)
+            dimension = DimensionFrom(definition);
+
+        foreach (var property in RecordLayout<TRecord>.Pooled)
+            pools[property.Name] = new Utf8Pool();
+    }
+
+    public T[] EmbeddingBuffer
+    {
+        get
+        {
+            lock (sync)
+                return buffer;
+        }
+    }
+
+    public int Dimension
+    {
+        get
+        {
+            lock (sync)
+                return dimension;
+        }
+    }
+
+    public int LiveSlots
+    {
+        get
+        {
+            lock (sync)
+                return liveSlots;
+        }
     }
 
     /// <inheritdoc />
     public override string Name => name;
+
+    public int DistinctPooled(string propertyName)
+    {
+        lock (sync)
+        {
+            if (!RecordLayout<TRecord>.IsPooled(propertyName))
+                throw new InvalidOperationException($"'{propertyName}' is not a pooled field.");
+
+            return pools.TryGetValue(propertyName, out var pool) ? pool.Count : 0;
+        }
+    }
 
     void checkNotDeleted()
     {
@@ -208,8 +380,182 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
 
     static TKey extractKey(TRecord record)
     {
-        var value = keyProperty.GetValue(record);
+        var value = RecordLayout<TRecord>.Key.GetValue(record);
         return (TKey)value!;
+    }
+
+    static int DimensionFrom(VectorStoreCollectionDefinition? definition)
+    {
+        if (definition?.Properties is null)
+            return 0;
+
+        foreach (var property in definition.Properties)
+        {
+            if (property is VectorStoreVectorProperty vector && vector.Dimensions > 0)
+                return vector.Dimensions;
+        }
+
+        return 0;
+    }
+
+    void write(TRecord record)
+    {
+        var key = extractKey(record);
+        records.TryGetValue(key, out var existing);
+        var oldSlot = existing?.EmbeddingSlot ?? -1;
+        var row = new StoredRow
+        {
+            PoolIds = new int[RecordLayout<TRecord>.Pooled.Length]
+        };
+        for (var i = 0; i < RecordLayout<TRecord>.Pooled.Length; i++)
+        {
+            var value = RecordLayout<TRecord>.Pooled[i].GetValue(record) as string;
+            row.PoolIds[i] = value is null ? -1 : pools[RecordLayout<TRecord>.Pooled[i].Name].Intern(value);
+        }
+
+        row.Utf8 = new byte[]?[RecordLayout<TRecord>.Utf8.Length];
+        for (var i = 0; i < RecordLayout<TRecord>.Utf8.Length; i++)
+        {
+            var value = RecordLayout<TRecord>.Utf8[i].GetValue(record) as string;
+            row.Utf8[i] = value is null ? null : Encoding.UTF8.GetBytes(value);
+        }
+
+        row.Scalars = new object?[RecordLayout<TRecord>.Scalars.Length];
+        for (var i = 0; i < RecordLayout<TRecord>.Scalars.Length; i++)
+            row.Scalars[i] = RecordLayout<TRecord>.Scalars[i].GetValue(record);
+
+        if (RecordLayout<TRecord>.Vector is not null)
+            row.EmbeddingSlot = storeVector(RecordLayout<TRecord>.Vector.GetValue(record), oldSlot);
+        else
+            row.EmbeddingSlot = -1;
+
+        records[key] = row;
+        if (oldSlot >= 0 && oldSlot != row.EmbeddingSlot)
+            freeSlot(oldSlot);
+    }
+
+    int storeVector(object? value, int existingSlot)
+    {
+        if (value is not ReadOnlyMemory<float> source)
+            return -1;
+
+        if (source.Length == 0)
+            return -2;
+
+        if (dimension == 0)
+            dimension = source.Length;
+        else if (source.Length != dimension)
+            throw new InvalidOperationException(
+                $"Embedding length {source.Length} does not match collection dimension {dimension}.");
+
+        var slot = existingSlot >= 0 ? existingSlot : allocateSlot();
+        var dest = buffer.AsSpan(slot * dimension, dimension);
+        if (typeof(T) == typeof(float))
+            source.Span.CopyTo(MemoryMarshal.Cast<T, float>(dest));
+        else
+        {
+            for (var i = 0; i < source.Length; i++)
+                dest[i] = T.CreateTruncating(source.Span[i]);
+        }
+
+        return slot;
+    }
+
+    int allocateSlot()
+    {
+        var slot = freeSlots.Count > 0 ? freeSlots.Pop() : nextSlot++;
+        ensureCapacity(slot + 1);
+        liveSlots++;
+        return slot;
+    }
+
+    void freeSlot(int slot)
+    {
+        if (slot < 0)
+            return;
+
+        freeSlots.Push(slot);
+        liveSlots--;
+    }
+
+    void ensureCapacity(int slotCount)
+    {
+        var needed = checked(slotCount * dimension);
+        if (buffer.Length >= needed)
+            return;
+
+        var newLen = buffer.Length == 0 ? Math.Max(needed, checked(dimension * 16)) : buffer.Length;
+        while (newLen < needed)
+            newLen = checked(newLen * 2);
+
+        var next = new T[newLen];
+        buffer.AsSpan().CopyTo(next);
+        buffer = next;
+    }
+
+    TRecord materialize(TKey key, StoredRow row)
+    {
+        var record = Activator.CreateInstance<TRecord>();
+        RecordLayout<TRecord>.Key.SetValue(record, key);
+
+        for (var i = 0; i < RecordLayout<TRecord>.Pooled.Length; i++)
+        {
+            var id = row.PoolIds[i];
+            var value = id < 0 ? null : pools[RecordLayout<TRecord>.Pooled[i].Name].GetString(id);
+            RecordLayout<TRecord>.Pooled[i].SetValue(record, value);
+        }
+
+        for (var i = 0; i < RecordLayout<TRecord>.Utf8.Length; i++)
+        {
+            var bytes = row.Utf8[i];
+            RecordLayout<TRecord>.Utf8[i].SetValue(record, bytes is null ? null : Encoding.UTF8.GetString(bytes));
+        }
+
+        for (var i = 0; i < RecordLayout<TRecord>.Scalars.Length; i++)
+            RecordLayout<TRecord>.Scalars[i].SetValue(record, row.Scalars[i]);
+
+        if (RecordLayout<TRecord>.Vector is not null)
+            setVector(RecordLayout<TRecord>.Vector, record, materializeVector(row.EmbeddingSlot));
+
+        return record;
+    }
+
+    ReadOnlyMemory<float>? materializeVector(int slot)
+    {
+        if (slot == -1)
+            return null;
+
+        if (slot == -2)
+            return ReadOnlyMemory<float>.Empty;
+
+        var copy = new float[dimension];
+        if (typeof(T) == typeof(float))
+            MemoryMarshal.Cast<T, float>(buffer.AsSpan(slot * dimension, dimension)).CopyTo(copy);
+        else
+        {
+            var source = buffer.AsSpan(slot * dimension, dimension);
+            for (var i = 0; i < dimension; i++)
+                copy[i] = float.CreateTruncating(source[i]);
+        }
+
+        return copy;
+    }
+
+    static void setVector(PropertyInfo property, TRecord record, ReadOnlyMemory<float>? value)
+    {
+        if (property.PropertyType == typeof(ReadOnlyMemory<float>))
+            property.SetValue(record, value ?? ReadOnlyMemory<float>.Empty);
+        else
+            property.SetValue(record, value);
+    }
+
+    void remove(TKey key)
+    {
+        if (!records.TryGetValue(key, out var row))
+            return;
+
+        freeSlot(row.EmbeddingSlot);
+        records.Remove(key);
     }
 
     /// <inheritdoc />
@@ -217,10 +563,12 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(record);
-        checkNotDeleted();
+        lock (sync)
+        {
+            checkNotDeleted();
+            write(record);
+        }
 
-        var key = extractKey(record);
-        records[key] = record;
         return Task.CompletedTask;
     }
 
@@ -229,25 +577,32 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(records);
-        checkNotDeleted();
-
-        foreach (var record in records)
+        lock (sync)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var key = extractKey(record);
-            this.records[key] = record;
+            checkNotDeleted();
+            foreach (var record in records)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ArgumentNullException.ThrowIfNull(record);
+                write(record);
+            }
         }
 
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public override Task<TRecord?> GetAsync(TKey key, RecordRetrievalOptions? options = null, CancellationToken cancellationToken = default)
+    public override Task<TRecord?> GetAsync(
+        TKey key,
+        RecordRetrievalOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        if (records.TryGetValue(key, out var record))
-            return Task.FromResult<TRecord?>(record);
+        lock (sync)
+        {
+            if (records.TryGetValue(key, out var row))
+                return Task.FromResult<TRecord?>(materialize(key, row));
+        }
 
         return Task.FromResult<TRecord?>(null);
     }
@@ -261,12 +616,22 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(keys);
 
-        foreach (var key in keys)
+        List<TRecord> found;
+        lock (sync)
+        {
+            found = [];
+            foreach (var key in keys)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (records.TryGetValue(key, out var row))
+                    found.Add(materialize(key, row));
+            }
+        }
+
+        foreach (var record in found)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (records.TryGetValue(key, out var record))
-                yield return record;
+            yield return record;
         }
 
         await Task.CompletedTask.ConfigureAwait(false);
@@ -282,31 +647,39 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(filter);
 
-        if (top <= 0)
-            yield break;
+        var matched = new List<TRecord>();
+        if (top > 0)
+        {
+            lock (sync)
+            {
+                var filterFunc = filter.Compile();
+                var skip = options?.Skip ?? 0;
+                var count = 0;
+                foreach (var (key, row) in records)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var record = materialize(key, row);
+                    if (!filterFunc(record))
+                        continue;
 
-        var filterFunc = filter.Compile();
-        var skip = options?.Skip ?? 0;
-        var count = 0;
+                    if (skip > 0)
+                    {
+                        skip--;
+                        continue;
+                    }
 
-        foreach (var (key, record) in records)
+                    matched.Add(record);
+                    count++;
+                    if (count >= top)
+                        break;
+                }
+            }
+        }
+
+        foreach (var record in matched)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (!filterFunc(record))
-                continue;
-
-            if (skip > 0)
-            {
-                skip--;
-                continue;
-            }
-
             yield return record;
-            count++;
-
-            if (count >= top)
-                yield break;
         }
 
         await Task.CompletedTask.ConfigureAwait(false);
@@ -316,8 +689,9 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
     public override Task DeleteAsync(TKey key, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        lock (sync)
+            remove(key);
 
-        records.TryRemove(key, out _);
         return Task.CompletedTask;
     }
 
@@ -326,11 +700,13 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(keys);
-
-        foreach (var key in keys)
+        lock (sync)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            records.TryRemove(key, out _);
+            foreach (var key in keys)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                remove(key);
+            }
         }
 
         return Task.CompletedTask;
@@ -343,40 +719,74 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
         VectorSearchOptions<TRecord>? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        var results = search(searchValue, top, options, cancellationToken);
+        foreach (var result in results)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return result;
+        }
+
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    List<VectorSearchResult<TRecord>> search<TInput>(
+        TInput searchValue,
+        int top,
+        VectorSearchOptions<TRecord>? options,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
-
         if (top <= 0)
-            yield break;
+            return [];
 
-        var filterFunc = options?.Filter?.Compile();
-        var scoreThreshold = options?.ScoreThreshold;
-        var skip = options?.Skip ?? 0;
+        // Buffer is generic so the host can close T. TensorPrimitives on Half or BFloat16 is a scalar
+        // loop, so this issue scores only float slices and throws for every other element type.
+        if (typeof(T) != typeof(float))
+            throw new NotSupportedException(
+                "Vector search for this element type is not implemented. Widen stored values to float before TensorPrimitives.CosineSimilarity.");
 
         if (searchValue is ReadOnlyMemory<float> queryVector)
-        {
-            if (vectorProperty is null)
-                yield break;
+            return searchVectors(queryVector, top, options, cancellationToken);
 
+        if (searchValue is string textQuery)
+            return searchText(textQuery, top, options, cancellationToken);
+
+        throw new VectorStoreException(
+            $"Unsupported search input type '{typeof(TInput).FullName}'. " +
+            "Supported types are string (text search) and ReadOnlyMemory<float> (vector search).");
+    }
+
+    List<VectorSearchResult<TRecord>> searchVectors(
+        ReadOnlyMemory<float> queryVector,
+        int top,
+        VectorSearchOptions<TRecord>? options,
+        CancellationToken cancellationToken)
+    {
+        lock (sync)
+        {
+            if (RecordLayout<TRecord>.Vector is null || dimension == 0 || queryVector.Length == 0 || queryVector.Length != dimension)
+                return [];
+
+            var filterFunc = options?.Filter?.Compile();
+            var scoreThreshold = options?.ScoreThreshold;
+            var skip = options?.Skip ?? 0;
             var scored = new List<(TRecord Record, double Score)>();
 
-            foreach (var (key, record) in records)
+            foreach (var (key, row) in records)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (row.EmbeddingSlot < 0)
+                    continue;
 
+                var record = materialize(key, row);
                 if (filterFunc is not null && !filterFunc(record))
                     continue;
 
-                var vectorValue = vectorProperty.GetValue(record);
-                if (vectorValue is not ReadOnlyMemory<float> recordVector)
-                    continue;
-
-                if (recordVector.Length == 0 || queryVector.Length == 0)
-                    continue;
-
+                var slice = MemoryMarshal.Cast<T, float>(buffer.AsSpan(row.EmbeddingSlot * dimension, dimension));
                 double score;
                 try
                 {
-                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, recordVector.Span);
+                    score = TensorPrimitives.CosineSimilarity(queryVector.Span, slice);
                 }
                 catch
                 {
@@ -390,45 +800,39 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
             }
 
             scored.Sort((a, b) => b.Score.CompareTo(a.Score));
-
-            var returned = 0;
-            foreach (var (record, score) in scored)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (skip > 0)
-                {
-                    skip--;
-                    continue;
-                }
-
-                yield return new VectorSearchResult<TRecord>(record, score);
-                returned++;
-
-                if (returned >= top)
-                    yield break;
-            }
+            return take(scored, skip, top, cancellationToken);
         }
-        else if (searchValue is string textQuery)
+    }
+
+    List<VectorSearchResult<TRecord>> searchText(
+        string textQuery,
+        int top,
+        VectorSearchOptions<TRecord>? options,
+        CancellationToken cancellationToken)
+    {
+        var queryTerms = Tokenize(textQuery);
+        if (queryTerms.Count == 0)
+            return [];
+
+        var textProperties = textPropertiesOf();
+        if (textProperties.Count == 0)
+            return [];
+
+        lock (sync)
         {
-            var queryTerms = Tokenize(textQuery);
-            if (queryTerms.Count == 0)
-                yield break;
-
-            if (textProperties.Count == 0)
-                yield break;
-
+            var filterFunc = options?.Filter?.Compile();
+            var scoreThreshold = options?.ScoreThreshold;
+            var skip = options?.Skip ?? 0;
             var scored = new List<(TRecord Record, double Score)>();
 
-            foreach (var (key, record) in records)
+            foreach (var (key, row) in records)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
+                var record = materialize(key, row);
                 if (filterFunc is not null && !filterFunc(record))
                     continue;
 
                 double bestScore = 0;
-
                 foreach (var textProp in textProperties)
                 {
                     var textValue = textProp.GetValue(record) as string;
@@ -439,9 +843,8 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
                     if (contentTerms.Count == 0)
                         continue;
 
-                    var overlap = queryTerms.Count(t => contentTerms.Contains(t));
+                    var overlap = queryTerms.Count(term => contentTerms.Contains(term));
                     var lexicalScore = (double)overlap / queryTerms.Count;
-
                     if (lexicalScore > bestScore)
                         bestScore = lexicalScore;
                 }
@@ -453,33 +856,51 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
             }
 
             scored.Sort((a, b) => b.Score.CompareTo(a.Score));
-
-            var returned = 0;
-            foreach (var (record, score) in scored)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (skip > 0)
-                {
-                    skip--;
-                    continue;
-                }
-
-                yield return new VectorSearchResult<TRecord>(record, score);
-                returned++;
-
-                if (returned >= top)
-                    yield break;
-            }
+            return take(scored, skip, top, cancellationToken);
         }
-        else
+    }
+
+    static List<PropertyInfo> textPropertiesOf()
+    {
+        var indexed = new List<PropertyInfo>();
+        foreach (var prop in typeof(TRecord).GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            throw new VectorStoreException(
-                $"Unsupported search input type '{typeof(TInput).FullName}'. " +
-                "Supported types are string (text search) and ReadOnlyMemory<float> (vector search).");
+            var attr = prop.GetCustomAttribute<VectorStoreDataAttribute>();
+            if (attr is not null && attr.IsFullTextIndexed && prop.PropertyType == typeof(string))
+                indexed.Add(prop);
         }
 
-        await Task.CompletedTask.ConfigureAwait(false);
+        if (indexed.Count > 0)
+            return indexed;
+
+        var all = new List<PropertyInfo>();
+        all.AddRange(RecordLayout<TRecord>.Pooled);
+        all.AddRange(RecordLayout<TRecord>.Utf8);
+        return all;
+    }
+
+    static List<VectorSearchResult<TRecord>> take(
+        List<(TRecord Record, double Score)> scored,
+        int skip,
+        int top,
+        CancellationToken cancellationToken)
+    {
+        var results = new List<VectorSearchResult<TRecord>>();
+        foreach (var (record, score) in scored)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (skip > 0)
+            {
+                skip--;
+                continue;
+            }
+
+            results.Add(new VectorSearchResult<TRecord>(record, score));
+            if (results.Count >= top)
+                break;
+        }
+
+        return results;
     }
 
     /// <inheritdoc />
@@ -500,9 +921,9 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
     public override Task EnsureCollectionDeletedAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        lock (sync)
+            clear();
 
-        records.Clear();
-        deleted = true;
         return Task.CompletedTask;
     }
 
@@ -511,7 +932,7 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
     {
         ArgumentNullException.ThrowIfNull(serviceType);
 
-        if (serviceType == typeof(InMemoryVectorStoreCollection<TKey, TRecord>))
+        if (serviceType == typeof(InMemoryVectorStoreCollection<TKey, TRecord, T>))
             return this;
 
         if (serviceType == typeof(VectorStoreCollection<TKey, TRecord>))
@@ -527,7 +948,26 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
     protected override void Dispose(bool disposing)
     {
         if (disposing)
-            records.Clear();
+        {
+            lock (sync)
+                clear();
+        }
+    }
+
+    void clear()
+    {
+        records.Clear();
+        freeSlots.Clear();
+        foreach (var pool in pools.Values)
+            pool.Clear();
+
+        buffer = [];
+        nextSlot = 0;
+        liveSlots = 0;
+        if (RecordLayout<TRecord>.Vector is null)
+            dimension = 0;
+
+        deleted = true;
     }
 
     static HashSet<string> Tokenize(string text)
@@ -549,7 +989,6 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord> : VectorStoreColl
                 continue;
 
             var token = text[start..i];
-
             if (token.Length > 1)
                 terms.Add(token);
 
