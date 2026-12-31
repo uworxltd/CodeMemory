@@ -71,7 +71,7 @@ public sealed class GitIgnoreEvaluator
         foreach (var (dir, parser) in getLayers(parentDir(path)))
         {
             var rel = dir.Length == 0 ? path : path[(dir.Length + 1)..];
-            var outcome = parser.tryGetOutcome(rel, isDir);
+            var outcome = parser.TryGetOutcome(rel, isDir);
             if (outcome != null)
                 last = outcome;
         }

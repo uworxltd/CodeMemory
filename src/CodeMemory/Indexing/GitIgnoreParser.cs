@@ -99,14 +99,19 @@ public sealed class GitIgnoreParser
     /// <param name="relativePath">Path relative to this parser's source directory, using '/' separators.</param>
     /// <param name="isDir">Whether the path is a directory. Required for dir-only pattern semantics.</param>
     public bool IsIgnored(string relativePath, bool isDir = false)
-        => tryGetOutcome(relativePath, isDir) ?? false;
+        => TryGetOutcome(relativePath, isDir) ?? false;
 
     /// <summary>
-    /// Like <see cref="IsIgnored"/>, but returns <c>null</c> when no rule matches so callers that
-    /// layer multiple rule sets (e.g. nested <c>.gitignore</c> files) can apply last-match-wins across
-    /// layers.
+    /// Returns the last matching rule's outcome for <paramref name="relativePath"/>.
     /// </summary>
-    internal bool? tryGetOutcome(string relativePath, bool isDir)
+    /// <param name="relativePath">Path relative to this parser's source directory, using '/' separators.</param>
+    /// <param name="isDir">Whether the path is a directory. Required for dir-only pattern semantics.</param>
+    /// <returns>
+    /// <c>true</c> when the last match ignores the path, <c>false</c> when the last match explicitly
+    /// keeps it, and <c>null</c> when no rule matches. Callers that layer rule sets use <c>null</c>
+    /// to mean this layer does not decide.
+    /// </returns>
+    public bool? TryGetOutcome(string relativePath, bool isDir)
     {
         var path = normalize(relativePath);
         if (path.Length == 0)
