@@ -359,7 +359,7 @@ The only production generator is the STDIO host's n-gram default, behind one L2 
 ## Current Constraints & Limitations
 
 - Indexing: full re-index on each startup (incremental planned); non-blocking — `ping` reports `indexingCompleted`. The STDIO host then file-watches for incremental reindexing.
-- C#, TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++, and Kotlin (`.kt`/`.kts`; the `win-x64` grammar is packed, and files are skipped if it fails to load) for symbol extraction and relationships. HTML is detected but has no symbol query, and files with no extracted symbols are not stored. Text and markdown files are indexed as ChunkRecord with Language='Text' (no symbol extraction)
+- C#, TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++, and Kotlin (`.kt`/`.kts`; the `win-x64` grammar is packed, and files are skipped if it fails to load) for symbol extraction and relationships. HTML has no symbol query; a parsed HTML file is stored as a file-level chunk with no symbols. Text and markdown files are indexed as ChunkRecord with Language='Text' (no symbol extraction)
 - Embedding dimension is auto-detected from the registered `IEmbeddingGenerator` metadata (default 1536, provided by `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`)
 - Relationship extraction is syntax-only — overloaded method references may be imprecise
 - Git analysis uses shell commands (acceptable per design, but slower than native library)

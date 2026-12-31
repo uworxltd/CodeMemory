@@ -204,7 +204,7 @@ public sealed class IndexingEngineProcessFileTests
     }
 
     [Test]
-    public async Task ProcessFileAsync_Html_ReturnsSymbols()
+    public async Task ProcessFileAsync_Html_StoresFileChunk()
     {
         var dir = Path.Combine(Path.GetTempPath(), "CodeMemoryProcessFileTests", Guid.NewGuid().ToString());
         Directory.CreateDirectory(dir);
@@ -219,9 +219,13 @@ public sealed class IndexingEngineProcessFileTests
             var engine = CreateEngine(storage);
             var result = await engine.ProcessFileAsync(filePath, CancellationToken.None);
 
-            // HTML produces no symbols but may produce a file-level chunk
             Assert.That(result.FilePath, Is.EqualTo(filePath));
             Assert.That(result.Symbols, Is.Empty);
+            Assert.That(result.Relationships, Is.Empty);
+            Assert.That(result.Chunks, Is.Not.Empty);
+            Assert.That(result.Chunks[0].Language, Is.EqualTo("HTML"));
+            Assert.That(result.Chunks[0].FilePath, Is.EqualTo("index.html"));
+            Assert.That(result.Chunks[0].Content, Does.Contain("Hello"));
         }
         finally
         {

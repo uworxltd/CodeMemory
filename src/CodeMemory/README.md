@@ -28,7 +28,7 @@ services.AddSingleton<IStorageService>(sp => new StorageService(
 ## What you get
 
 - **Indexing** — `IndexingEngine` crawls the repo, extracts symbols and relationships, and stores chunks
-- **Multi-language extraction** — Roslyn for C#; Tree-sitter for TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++, and Kotlin (`.kt`/`.kts`). The `win-x64` Kotlin grammar is packed with this package; files are skipped if it fails to load. `.txt` and `.md` are text chunks with no symbols
+- **Multi-language extraction** — Roslyn for C#; Tree-sitter for TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++, and Kotlin (`.kt`/`.kts`). The `win-x64` Kotlin grammar is packed with this package; files are skipped if it fails to load. HTML is a file-level chunk with no symbols. `.txt` and `.md` are text chunks with no symbols
 - **Dependency graph** — upstream and downstream calls, references, inheritance, and implementation
 - **Architecture overview and component clustering**
 - **Git history and hotspots** — per-symbol history, and files ranked by commit count
