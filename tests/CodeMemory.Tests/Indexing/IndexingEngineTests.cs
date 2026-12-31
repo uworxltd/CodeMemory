@@ -5,7 +5,7 @@ using CodeMemory.Indexing.Parsing;
 using CodeMemory.Services;
 using CodeMemory.Services.Architecture;
 using CodeMemory.Storage;
-using Memori.Storage;
+using CodeMemory.Mcp.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Indexing;
@@ -60,7 +60,7 @@ public sealed class IndexingEngineTests
         var repoDir = createTempDirWithFile("test.cs", source);
         try
         {
-            var store = new InMemoriVectorStore();
+            var store = new InMemoryVectorStore();
             var storage = new StorageService(repoDir,
                 NullLogger<StorageService>.Instance, store);
 
@@ -129,7 +129,7 @@ public sealed class IndexingEngineTests
 
         try
         {
-            var store = new InMemoriVectorStore();
+            var store = new InMemoryVectorStore();
             var storage = new StorageService(repoDir,
                 NullLogger<StorageService>.Instance, store);
             var engine = CreateEngine(storage);

@@ -217,32 +217,32 @@ public sealed class RoslynRelationshipExtractor : IRelationshipExtractor
             case BaseExpressionSyntax:
                 return findEnclosingTypeFullName(contextNode, symbols, filePath);
             case IdentifierNameSyntax id:
-            {
-                var name = id.Identifier.Text;
-                if (name is "this" or "base")
-                    return findEnclosingTypeFullName(contextNode, symbols, filePath);
-
-                var typeName = findDeclaredTypeName(contextNode, name);
-                if (typeName != null && !primitiveTypes.Contains(typeName))
                 {
-                    var typeSymbol = findSymbolByName(typeName, byName, byFullName, filePath);
-                    if (typeSymbol != null) return typeSymbol.FullName;
+                    var name = id.Identifier.Text;
+                    if (name is "this" or "base")
+                        return findEnclosingTypeFullName(contextNode, symbols, filePath);
+
+                    var typeName = findDeclaredTypeName(contextNode, name);
+                    if (typeName != null && !primitiveTypes.Contains(typeName))
+                    {
+                        var typeSymbol = findSymbolByName(typeName, byName, byFullName, filePath);
+                        if (typeSymbol != null) return typeSymbol.FullName;
+                    }
+
+                    // Static call on an in-index type (e.g. MyUtil.Helper()).
+                    var typeSym = findSymbolByName(name, byName, byFullName, filePath);
+                    if (typeSym != null && typeSym.Kind is CodeSymbolKind.Class or CodeSymbolKind.Interface or CodeSymbolKind.Struct or CodeSymbolKind.Enum or CodeSymbolKind.Record)
+                        return typeSym.FullName;
+
+                    return null;
                 }
-
-                // Static call on an in-index type (e.g. MyUtil.Helper()).
-                var typeSym = findSymbolByName(name, byName, byFullName, filePath);
-                if (typeSym != null && typeSym.Kind is CodeSymbolKind.Class or CodeSymbolKind.Interface or CodeSymbolKind.Struct or CodeSymbolKind.Enum or CodeSymbolKind.Record)
-                    return typeSym.FullName;
-
-                return null;
-            }
             case ObjectCreationExpressionSyntax creation:
-            {
-                var typeName = extractIdentifier(creation.Type);
-                if (typeName == null) return null;
-                var typeSymbol = findSymbolByName(typeName, byName, byFullName, filePath);
-                return typeSymbol?.FullName;
-            }
+                {
+                    var typeName = extractIdentifier(creation.Type);
+                    if (typeName == null) return null;
+                    var typeSymbol = findSymbolByName(typeName, byName, byFullName, filePath);
+                    return typeSymbol?.FullName;
+                }
             case ParenthesizedExpressionSyntax paren:
                 return resolveReceiverTypeName(paren.Expression, contextNode, symbols, filePath, byName, byFullName);
             case CastExpressionSyntax cast:

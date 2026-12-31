@@ -21,42 +21,36 @@ dotnet add package CodeMemory
 - **Symbol history** — per-symbol git commit history with authors and timestamps
 - **Hotspot detection** — most frequently changed files ranked by commit count
 - **Edit context** — comprehensive context for a symbol: source code, dependency chains, related symbols, and test coverage
-- **SQL queries** — compose arbitrary filters across indexed fields using SQL (`SELECT`, `WHERE`, `ORDER BY`, `GROUP BY`, `HAVING`, CTEs, derived tables, aggregates, INNER/LEFT/RIGHT/FULL OUTER/CROSS JOINs, `USING(col)`, `UNION`/`INTERSECT`/`EXCEPT`, `IN (SELECT ...)` subqueries, vector search via `ORDER BY Similarity DESC`) — parsed by SqlParserCS, executed as LINQ over InMemoryVectorStore
-- **Multi-repo support** — per-repository storage isolation via `ServiceRegistry` + `IRepoContextAccessor`
-- **Pluggable storage** — in-memory (`InMemoryVectorStore`, default, zero-dependency), SQLite (`Microsoft.SemanticKernel.Connectors.SqliteVec`), PostgreSQL with pgvector (`Microsoft.SemanticKernel.Connectors.PgVector`), or SQL Server (`Microsoft.SemanticKernel.Connectors.SqlServer`)
+- **Storage abstraction** — `IStorageService` over a caller-supplied `VectorStore`. The STDIO host supplies the in-memory store; this package does not
+- **SQL queries** — the STDIO host (`CodeMemory.Mcp`) parses SQL and runs it over that in-memory store. Not part of this library package
 - **File watcher** — post-indexing `FileWatcherService` auto-reindexes changed/created/deleted files via `FileSystemWatcher` with debounce coalescing
 - **Multi-language parsing** — Roslyn (C#) + Tree-sitter (TS/JS/Java/Python/Go/Rust/C/C++) for symbol extraction and relationships; .txt/.md indexed as text chunks
 
 ## Dependency Injection
 
 ```csharp
-// Minimal setup — in-memory storage, offline n-gram embeddings
-services.AddSingleton<IStorageService>(CreateInMemoryStorage(/* repoRoot */));
-services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>, NgramEmbeddingGenerator>();
-services.AddSingleton<DependencyGraphService>();
-services.AddSingleton<ArchitectureService>();
-services.AddSingleton<ComponentClusteringService>();
-services.AddSingleton<GitHistoryService>();
-services.AddSingleton<SemanticSearchService>();
-services.AddSingleton<SqlQueryService>();
-services.AddSingleton<CollectionRegistry>();
+// Library: you supply the vector store and, if you want chunk embeddings, a generator.
+services.AddSingleton<IStorageService>(sp => new StorageService(
+    repoRoot,
+    sp.GetRequiredService<ILogger<StorageService>>(),
+    sp.GetRequiredService<VectorStore>(),
+    sp.GetService<IEmbeddingGenerator<string, Embedding<float>>>()));
 ```
 
-Storage is registered via factory methods (see `CodeMemory.Storage.ServiceCollectionExtensions` or `CreateInMemoryStorage` on `IServiceProvider`). For the ASP.NET multi-repo host, storage is registered at runtime via `IServiceRegistry.Register(name, storage)` and routed through `StorageServiceRouter`.
+The STDIO host wires the in-memory store and the default n-gram generator. That registration lives in `CodeMemory.Mcp`, not in this package. This library only sees `VectorStore` and `IEmbeddingGenerator<string, Embedding<float>>`.
 
 ## Key Dependencies
 
 | Package | Role |
 |---|---|
-| **Memori** | `NgramEmbeddingGenerator` for offline embeddings + `InMemoryVectorStore` — no API keys, no model downloads |
+| **CodeMemory.Mcp** | Default `NgramEmbeddingGenerator` and `InMemoryVectorStore` — no API keys, no model downloads |
 | **SqlParserCS** | SQL parsing (SELECT, WHERE, ORDER BY, GROUP BY, HAVING, CTEs, aggregates) |
 | **Microsoft.Extensions.AI.Abstractions** | `IEmbeddingGenerator`, `IChatClient` abstractions |
 | **Microsoft.Extensions.VectorData.Abstractions** | Vector store abstractions |
 | **ModelContextProtocol** | MCP server types and tool attributes |
 | **Microsoft.CodeAnalysis.CSharp** | Roslyn-based C# parsing |
 | **TreeSitter.DotNet** | Multi-language parsing (TS, JS, Java, Python, Go, Rust, C/C++) — optional |
-| **System.Numerics.Tensors** | `TensorPrimitives.Norm` for embedding normalization |
-| **Microsoft.EntityFrameworkCore** | Relational storage for symbols/relationships (AspNet hybrid path) |
+| **System.Numerics.Tensors** | `TensorPrimitives` for embedding math |
 
 ## Targets
 

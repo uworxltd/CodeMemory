@@ -13,7 +13,7 @@ Both hosts register the same default implementation:
 | `CodeMemory.Mcp` (STDIO) | `AddSingleton<IEmbeddingGenerator<string, Embedding<float>>, NgramEmbeddingGenerator>()` |
 | `CodeMemory.AspNet` | Same, in `Program.cs` |
 
-The implementation comes from the `Memori` NuGet package (`Memori.Embeddings` namespace). Its source lives at [`Memori/src/Memori/Embeddings/NgramEmbeddingGenerator.cs`](https://github.com/khurram-uworx/Memori).
+The STDIO implementation lives in this repo at `src/CodeMemory.Mcp/Embeddings/NgramEmbeddingGenerator.cs` (`CodeMemory.Mcp.Embeddings`). It is not a library type. `Program.cs` is the only production registration. The algorithm was copied from Memori so existing indexes stay comparable; Memori is not a package dependency.
 
 ### How it works
 
@@ -33,7 +33,7 @@ Key properties:
 | **Determinism** | Yes — same input → same vector across processes, sessions, and machines |
 | **External state** | None — no model files, network, random seeds, or configuration |
 | **Computational cost** | O(n) in text length, pure CPU |
-| **NuGet package** | `Memori` ≥ 0.2.2 |
+| **Implementation** | `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator` (in-repo) |
 
 ---
 
@@ -147,7 +147,7 @@ Coding agents that consume CodeMemory's MCP tools must understand that `semantic
 
 ## Compliance
 
-- The `IEmbeddingGenerator` abstraction MUST remain the sole embedding interface — no code outside `Program.cs` should reference `NgramEmbeddingGenerator` directly.
+- The `IEmbeddingGenerator` abstraction MUST remain the sole embedding interface — no production code outside `CodeMemory.Mcp/Program.cs` should reference `NgramEmbeddingGenerator` directly.
 - Default DI registration MUST remain `NgramEmbeddingGenerator` unless a specific embedding model is configured.
 - All embedding quality documentation (`AGENTS.md`, tool descriptions) MUST reference these limitations.
 - A future ADR may revisit defaults if a lightweight, zero-dependency ML embedding becomes feasible (e.g., ONNX-based BERT distilled to < 10MB).
@@ -161,5 +161,5 @@ Coding agents that consume CodeMemory's MCP tools must understand that `semantic
 | **OpenAI / Azure OpenAI embeddings** | Requires API key, network, billing; adds startup latency; breaks offline/dev scenarios; DI-swappable so not a replacement for the default |
 | **ONNX local model (BERT-mini/LaBSE)** | Adds 5–50MB binary + ~2s load time; overkill for default; can be added via DI later |
 | **Raw ONNX Runtime custom implementation** | Educational but heavier; implemented in `CodeMemory.AspNet.Extensions` as `BertOnnxEmbeddingGenerator` — demonstrates the full pipeline (tokenization → inference → pooling → normalization) for learning purposes |
-| **DeterministicEmbeddingGenerator** (64-dim, word-hash based, same Memori namespace) | Lower quality than n-gram; 64-dim limits downstream vector-store compatibility; 1536 maintains compatibility with standard embedding dimensions |
+| **DeterministicEmbeddingGenerator** (64-dim, word-hash based) | Lower quality than n-gram; 64-dim limits downstream vector-store compatibility; 1536 maintains compatibility with standard embedding dimensions |
 | **Skip embeddings entirely (keyword-only search)** | Rejected — even crude vector search (n-gram) outperforms bag-of-words for ranking; dimension reduction would lose too much signal |

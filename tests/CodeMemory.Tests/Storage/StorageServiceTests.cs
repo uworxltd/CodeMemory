@@ -460,7 +460,7 @@ public sealed class StorageServiceTests : BaseServicesTests
 
         Assert.That(results, Has.Count.EqualTo(2));
         Assert.That(results[0].Chunk.Id, Is.EqualTo("near"));
-        // InMemoriVectorStore uses cosine similarity: higher score = more similar.
+        // InMemoryVectorStore uses cosine similarity: higher score = more similar.
         Assert.That(results[0].Score, Is.GreaterThan(results[1].Score));
         Assert.That(results[0].Chunk.Content, Is.EqualTo("near match"));
     }

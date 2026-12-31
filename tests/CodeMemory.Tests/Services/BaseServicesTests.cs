@@ -1,12 +1,12 @@
 using CodeMemory.Storage;
-using Memori.Storage;
+using CodeMemory.Mcp.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeMemory.Tests.Services;
 
 public abstract class BaseServicesTests
 {
-    readonly Dictionary<string, InMemoriVectorStore> storesByPath = new();
+    readonly Dictionary<string, InMemoryVectorStore> storesByPath = new();
 
     protected (string, string) GetTempDbPath()
     {
@@ -21,7 +21,7 @@ public abstract class BaseServicesTests
         // Reuse the same store per dbPath so multi-instance tests exercise the same backing store.
         if (!storesByPath.TryGetValue(dbPath, out var store))
         {
-            store = new InMemoriVectorStore();
+            store = new InMemoryVectorStore();
             storesByPath[dbPath] = store;
         }
 

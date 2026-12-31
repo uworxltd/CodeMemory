@@ -1,12 +1,12 @@
 using CodeMemory.Storage;
-using Memori.Storage;
+using CodeMemory.Mcp.Storage;
 using System.Diagnostics;
 
 namespace CodeMemory.Tests.Services.Query;
 
 public sealed class SqlQueryServiceJoinTests
 {
-    static async Task seedJoinDataAsync(InMemoriVectorStore store)
+    static async Task seedJoinDataAsync(InMemoryVectorStore store)
     {
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         await sym.UpsertAsync(new SymbolRecord { Id = "s:MyClass", Name = "MyClass", Kind = "Class", FilePath = "/src/MyClass.cs", FullName = "MyClass", LineStart = 1, LineEnd = 100, Modifiers = "public" });
@@ -443,7 +443,7 @@ public sealed class SqlQueryServiceJoinTests
 
     // ── Issue #126 regression: JOINs at index scale must not hang ──
 
-    static async Task seedScaleJoinDataAsync(InMemoriVectorStore store, int symbolCount, int relationshipCount)
+    static async Task seedScaleJoinDataAsync(InMemoryVectorStore store, int symbolCount, int relationshipCount)
     {
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         for (int i = 0; i < symbolCount; i++)
@@ -581,13 +581,21 @@ public sealed class SqlQueryServiceJoinTests
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         await sym.UpsertAsync(new SymbolRecord
         {
-            Id = "s:OrphanB", Name = "OrphanB", Kind = "Class", FilePath = "/src/OrphanB.cs",
-            FullName = "OrphanB", LineStart = 1, LineEnd = 10, Modifiers = "public"
+            Id = "s:OrphanB",
+            Name = "OrphanB",
+            Kind = "Class",
+            FilePath = "/src/OrphanB.cs",
+            FullName = "OrphanB",
+            LineStart = 1,
+            LineEnd = 10,
+            Modifiers = "public"
         });
         var rel = store.GetCollection<string, RelationshipRecord>("relationships");
         await rel.UpsertAsync(new RelationshipRecord
         {
-            Id = "r:orphan", SourceSymbolId = "s:NONEXISTENT", TargetSymbolId = "s:NONEXISTENT",
+            Id = "r:orphan",
+            SourceSymbolId = "s:NONEXISTENT",
+            TargetSymbolId = "s:NONEXISTENT",
             RelationshipType = "Orphan"
         });
 
@@ -608,13 +616,21 @@ public sealed class SqlQueryServiceJoinTests
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         await sym.UpsertAsync(new SymbolRecord
         {
-            Id = "s:OrphanB", Name = "OrphanB", Kind = "Class", FilePath = "/src/OrphanB.cs",
-            FullName = "OrphanB", LineStart = 1, LineEnd = 10, Modifiers = "public"
+            Id = "s:OrphanB",
+            Name = "OrphanB",
+            Kind = "Class",
+            FilePath = "/src/OrphanB.cs",
+            FullName = "OrphanB",
+            LineStart = 1,
+            LineEnd = 10,
+            Modifiers = "public"
         });
         var rel = store.GetCollection<string, RelationshipRecord>("relationships");
         await rel.UpsertAsync(new RelationshipRecord
         {
-            Id = "r:orphan", SourceSymbolId = "s:NONEXISTENT", TargetSymbolId = "s:NONEXISTENT",
+            Id = "r:orphan",
+            SourceSymbolId = "s:NONEXISTENT",
+            TargetSymbolId = "s:NONEXISTENT",
             RelationshipType = "Orphan"
         });
 

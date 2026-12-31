@@ -58,7 +58,7 @@ resumes the session. Therefore:
 
 Do not reinvent infrastructure. Prefer existing .NET and ecosystem primitives over custom solutions.
 
-Forbidden: custom LLM clients, custom embedding pipelines (use `IEmbeddingGenerator` — reference implementations in Memori NuGet and `CodeMemory.AspNet.Extensions`), custom DI, custom vector DBs, custom chat orchestration.
+Forbidden: custom LLM clients, custom embedding pipelines (use `IEmbeddingGenerator` — the STDIO default is `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`), custom DI, custom vector DBs, custom chat orchestration.
 
 CodeMemory is NOT: an IDE, a chat assistant, a code generator, or a standalone AI agent runtime. It IS: a repository intelligence and memory substrate exposed via MCP.
 
@@ -67,7 +67,7 @@ CodeMemory is NOT: an IDE, a chat assistant, a code generator, or a standalone A
 ## Feature Development
 
 - **MCP-First** — Every feature MUST be exposed as a deterministic, composable MCP tool returning structured JSON. No freeform prompting or unstructured text blobs inside tool logic.
-- **Defaults** — `Microsoft.Extensions.AI`, `VectorData` abstractions, MCP exposure, Memori for embedding implementation
+- **Defaults** — `Microsoft.Extensions.AI`, `VectorData` abstractions, MCP exposure, in-repo n-gram embeddings in `CodeMemory.Mcp`
 - **Reuse** — Prefer .NET and ecosystem primitives over custom solutions; prefer composition over new frameworks
 - **Extensibility** — New features MUST extend the MCP tool surface, reuse existing abstractions, and not introduce parallel frameworks
 - **Document** — Record reasoning for non-standard decisions
@@ -242,6 +242,7 @@ MCP tools use three patterns — follow the one matching your return type:
 ## Code Style
 
 - `.editorconfig` at repo root is authoritative; follow it over any convention below.
+- **Formatting workflow:** run `dotnet format CodeMemory.slnx whitespace` before committing. Before pushing or opening a PR, run `dotnet format CodeMemory.slnx whitespace --verify-no-changes --no-restore`. `.gitattributes` checks out CRLF so that command agrees with `.editorconfig` on Linux. Release Readiness (`.github/workflows/release-readiness.yml`) is a daily 06:00 UTC check only — it does not run on pull requests or on `main`. The format gate is whitespace-only — do not run full `dotnet format` or `dotnet format analyzers` expecting a clean tree; analyzer diagnostics are a build concern, not this gate.
 - **Private fields:** `camelCase` without `_` prefix (`logger`, not `_logger`).
 - **Member ordering:** inner classes → constructors → properties → methods; static before instance; private → protected → internal → public.
 - **Primary constructors:** preferred for service/DI classes over classic constructor with field assignment.
