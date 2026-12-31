@@ -45,12 +45,12 @@ git push origin v1.1.0
 
 The tag must be a semver greater than the latest `CodeMemory` version already on nuget.org (0.6.0 as of the first publish from this repo). The tag version is the NuGet package version. `src/CodeMemory/CodeMemory.csproj` `<Version>` is only the local pack fallback; the workflow overrides it.
 
-This triggers two GitHub Actions:
+This triggers `.github/workflows/cd.yml`, which runs two jobs:
 
-- **Release** (`.github/workflows/cd.yml`) — builds each platform in the matrix (`win-x64` initially), zips the publish folder (including Tree-sitter native binaries) into `code-memory-{rid}.zip`, and creates a GitHub Release with the attached bundle.
-- **NuGet** (`.github/workflows/nuget.yml`) — builds and tests, packs `src/CodeMemory/CodeMemory.csproj` (not the MCP tool), and pushes `CodeMemory.{version}.nupkg` plus the `.snupkg` to nuget.org.
+- **Release** — builds each platform in the matrix (`win-x64` initially), zips the publish folder (including Tree-sitter native binaries) into `code-memory-{rid}.zip`, and creates a GitHub Release with the attached bundle.
+- **NuGet** — builds and tests, packs `src/CodeMemory/CodeMemory.csproj` (not the MCP tool), and pushes `CodeMemory.{version}.nupkg` plus the `.snupkg` to nuget.org. The trusted-publishing policy must name this workflow file (`cd.yml`).
 
-To publish a library package without a tag, run the **NuGet** workflow manually (`workflow_dispatch`) and pass the version without a `v` prefix (for example `0.8.3`). That does not create the GitHub Release or the npm-consumed binaries.
+To publish a library package without a tag, run the **CD** workflow manually (`workflow_dispatch`) and pass the version without a `v` prefix (for example `0.8.3`). That run publishes NuGet only. It does not create the GitHub Release or the npm-consumed binaries.
 
 ### 4. Wait for the build to finish
 
@@ -62,13 +62,13 @@ The launcher downloads the matching binary from:
 
 ### 5. Confirm the NuGet publish
 
-The **NuGet** workflow pushes the library package. It does not publish `CodeMemory.Mcp`. Confirm `CodeMemory` at the tag version on nuget.org. The package is `net11.0` and includes `runtimes/win-x64/native/tree-sitter-kotlin.dll`.
+The **NuGet** job in `.github/workflows/cd.yml` pushes the library package. It does not publish `CodeMemory.Mcp`. Confirm `CodeMemory` at the tag version on nuget.org. The package is `net11.0` and includes `runtimes/win-x64/native/tree-sitter-kotlin.dll`.
 
 Before the first tag from this repo, add a [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) policy on the `khurram-uworx` nuget.org account (the same account `NuGet/login` uses):
 
 - Repository owner: `uworxltd`
 - Repository: `CodeMemory`
-- Workflow file: `nuget.yml` (file name only)
+- Workflow file: `cd.yml` (file name only)
 
 That account must own the existing `CodeMemory` package. Without the policy, the NuGet job fails at login. The binary Release job does not depend on it.
 
