@@ -14,7 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
+        id: stable
+        continue-on-error: true
         with:
           dotnet-version: 11.0.x
+      - uses: actions/setup-dotnet@v4
+        if: steps.stable.outcome == 'failure'
+        with:
+          dotnet-version: 11.0.x
+          dotnet-quality: preview
       - name: Verify whitespace
         run: dotnet format CodeMemory.slnx whitespace --verify-no-changes
