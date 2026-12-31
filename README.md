@@ -6,8 +6,8 @@
 CodeMemory transforms repositories into queryable intelligence - extracting symbols, relationships, and semantic understanding - and exposing it through MCP tools designed for AI coding agents.
 
 What's new in 0.8.x:
-- **Simple symbol-name lookups** - symbols now expose `SimpleName` (bare identifier) in the symbol model, extractors, `sql_query`, and AspNet `DESCRIBE` schema, so agents can filter by short name (e.g. `SimpleName = 'ValidateOrder'`) without matching signature-qualified `Name` (#152, #154)
-- **Self-healing npm MCP bootstrap** - the npm launcher hands off to the real MCP binary in the same session after a cold-start download (no client restart) and README examples default to `@uworx/code-memory@latest` (#145, #153)
+- **Simple symbol-name lookups** - symbols expose `SimpleName` (bare identifier) in the symbol model, extractors, and `sql_query` (including `DESCRIBE`), so agents can filter by short name (e.g. `SimpleName = 'ValidateOrder'`) without matching signature-qualified `Name` (#152, #154)
+- **Cold-start npm bootstrap** - the launcher keeps the MCP handshake responsive while the native binary downloads. Restart the client session to launch the real server. CLI flags (`--help`, `--init`, `--version`) download and then spawn in the same process. Examples use `@uworx/code-memory@latest` (#145, #153)
 
 ## When to Use
 
@@ -30,34 +30,50 @@ Instead of searching code, CodeMemory enables **understanding codebases**.
 - **Git & architecture intelligence** — hotspots, symbol history, component clusters, architecture overviews
 - **Edit context** — grab source code, dependencies, and tests for any symbol in one shot
 
-All tools return structured JSON. No freeform prompts, no chat.
+All tools return structured JSON. No freeform prompts, no chat. One STDIO process indexes one repository.
 
 ## Packages
 
 - [![Npm](https://badgen.net/npm/v/@uworx/code-memory)](https://npmjs.com/package/@uworx/code-memory)
+- [![NuGet](https://badgen.net/nuget/v/CodeMemory)](https://www.nuget.org/packages/CodeMemory)
+
+The npm package is the MCP server. The NuGet package is the indexing library; it does not include the host, the in-memory store, or SQL.
 
 ## Quick Start
 
 ### STDIO MCP
 
-Define the MCP tool in your agent's configuration:
+No .NET SDK required. Add this to your agent's MCP configuration:
 
 ```json
-  "CodeMemory": {
-    "type": "stdio",
-    "command": "dotnet",
-    "args": ["run", "--project", "src/CodeMemory.Mcp/CodeMemory.Mcp.csproj"]
+{
+  "mcpServers": {
+    "code-memory": {
+      "command": "npx",
+      "args": ["-y", "@uworx/code-memory@latest"]
+    }
   }
+}
 ```
 
-> **Tip:** Prefer a zero-install option? Use the npm package (no .NET SDK required):
-> `npx -y @uworx/code-memory`
->
-> See the [package docs](packages/code-memory/README.md) for multi-repo configuration and all available options.
+On a cold start the launcher keeps the handshake up while the binary downloads. Restart the MCP client session once `ping` reports the download is ready. One process indexes one repository. Pass `--repo` to point at a different folder.
 
-## Requirements
+See the [package docs](packages/code-memory/README.md) for flags, `.codememory.json`, and the cold-start behavior.
 
-- .NET 11 SDK or newer
+### From source
+
+Requires the .NET 11 SDK. From this repository:
+
+```json
+{
+  "mcpServers": {
+    "code-memory": {
+      "command": "dotnet",
+      "args": ["run", "--project", "src/CodeMemory.Mcp/CodeMemory.Mcp.csproj"]
+    }
+  }
+}
+```
 
 ## Learn More
 
