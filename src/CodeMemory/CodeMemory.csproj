@@ -6,6 +6,11 @@
     <Nullable>enable</Nullable>
 
     <Version>0.8.2</Version>
+    <PackageId>CodeMemory</PackageId>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EnablePackageValidation>true</EnablePackageValidation>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>CodeMemory Contributors</Authors>
     <Company>uWorx</Company>
@@ -51,7 +56,8 @@
     <Content Include="runtimes\**\native\tree-sitter-kotlin.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Pack>true</Pack>
-      <PackagePath>runtimes/%(RecursiveDir)native</PackagePath>
+      <!-- Full file path. A directory PackagePath is appended to the glob-relative path and doubles native/. -->
+      <PackagePath>%(RelativeDir)%(Filename)%(Extension)</PackagePath>
     </Content>
   </ItemGroup>
 
