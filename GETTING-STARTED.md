@@ -1,11 +1,11 @@
 # Getting Started — CodeMemory STDIO MCP
 
-Install `@uworx/code-memory` and configure it as an MCP tool for your agent:
+Install `@uworx/code-memory@latest` and configure it as an MCP tool for your agent:
 
 ```json
 "code-memory": {
   "command": "npx",
-  "args": ["-y", "@uworx/code-memory", "--repo", "/path/to/your/project"]
+  "args": ["-y", "@uworx/code-memory@latest", "--repo", "/path/to/your/project"]
 }
 ```
 
