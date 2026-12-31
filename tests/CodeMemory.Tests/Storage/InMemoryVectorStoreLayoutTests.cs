@@ -1,5 +1,8 @@
+using CodeMemory.Mcp.Extensions;
 using CodeMemory.Mcp.Storage;
 using CodeMemory.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.VectorData;
 using System.Numerics;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
@@ -173,6 +176,17 @@ public sealed class InMemoryVectorStoreLayoutTests
         var expected = (double)TensorPrimitives.CosineSimilarity(query, Widened(stored));
         Assert.That(results, Has.Count.EqualTo(1));
         Assert.That(results[0].Score, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void AddCodeMemoryInMemoryStorage_Default_RegistersFloatStore()
+    {
+        var services = new ServiceCollection();
+        services.AddCodeMemoryInMemoryStorage(Path.GetTempPath());
+        using var provider = services.BuildServiceProvider();
+        var store = provider.GetRequiredService<VectorStore>();
+
+        Assert.That(store, Is.TypeOf<InMemoryVectorStore>());
     }
 
     [Test]
