@@ -1,4 +1,3 @@
-using CodeMemory.Storage;
 using SqlParser;
 using SqlParser.Ast;
 using AstExpr = SqlParser.Ast.Expression;
@@ -222,41 +221,41 @@ static class SqlQueryValidator
         switch (factor)
         {
             case TableFactor.Table table:
-            {
-                var name = table.Name.Values.Last().Value;
-                var prefix = table.Alias?.Name?.Value ?? name;
-
-                if (scope.TryGetCteColumns(name, out var cteColumns) || scope.TryGetCteColumns(prefix, out cteColumns))
                 {
-                    sources.Add(new ColumnSource(prefix, name, cteColumns, IsRealTable: false));
+                    var name = table.Name.Values.Last().Value;
+                    var prefix = table.Alias?.Name?.Value ?? name;
+
+                    if (scope.TryGetCteColumns(name, out var cteColumns) || scope.TryGetCteColumns(prefix, out cteColumns))
+                    {
+                        sources.Add(new ColumnSource(prefix, name, cteColumns, IsRealTable: false));
+                        return null;
+                    }
+
+                    if (!scope.Registry.AllEntries.ContainsKey(name))
+                        return UnknownTableMessage(name, scope.Registry);
+
+                    var columnNames = scope.SchemaProvider.GetAll()[name]
+                        .Select(c => c.Name)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    sources.Add(new ColumnSource(prefix, name, columnNames, IsRealTable: true));
                     return null;
                 }
 
-                if (!scope.Registry.AllEntries.ContainsKey(name))
-                    return UnknownTableMessage(name, scope.Registry);
-
-                var columnNames = scope.SchemaProvider.GetAll()[name]
-                    .Select(c => c.Name)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                sources.Add(new ColumnSource(prefix, name, columnNames, IsRealTable: true));
-                return null;
-            }
-
             case TableFactor.Derived derived:
-            {
-                var alias = derived.Alias?.Name?.Value;
-                if (string.IsNullOrEmpty(alias))
-                    return "Derived table (subquery in FROM clause) must have an alias";
+                {
+                    var alias = derived.Alias?.Name?.Value;
+                    if (string.IsNullOrEmpty(alias))
+                        return "Derived table (subquery in FROM clause) must have an alias";
 
-                var err = ValidateQueryBody(scope, derived.SubQuery);
-                if (err is not null) return err;
+                    var err = ValidateQueryBody(scope, derived.SubQuery);
+                    if (err is not null) return err;
 
-                var columns = scope.TryGetCteColumns(alias, out var rowColumns)
-                    ? rowColumns
-                    : DerivedColumns(derived.SubQuery.Body);
-                sources.Add(new ColumnSource(alias, alias, columns, IsRealTable: false));
-                return null;
-            }
+                    var columns = scope.TryGetCteColumns(alias, out var rowColumns)
+                        ? rowColumns
+                        : DerivedColumns(derived.SubQuery.Body);
+                    sources.Add(new ColumnSource(alias, alias, columns, IsRealTable: false));
+                    return null;
+                }
 
             case TableFactor.NestedJoin nested when nested.TableWithJoins is not null:
                 return WalkTableWithJoins(scope, nested.TableWithJoins, sources, joinConditions);
@@ -412,27 +411,27 @@ static class SqlQueryValidator
                 return FirstError(scope, sources, allowProjected, iLike.Expression, iLike.Pattern);
 
             case AstExpr.InList inList:
-            {
-                var err = WalkIdentifiers(scope, inList.Expression, sources, allowProjected);
-                if (err is not null) return err;
-
-                foreach (var item in inList.List)
                 {
-                    err = WalkIdentifiers(scope, item, sources, allowProjected);
+                    var err = WalkIdentifiers(scope, inList.Expression, sources, allowProjected);
                     if (err is not null) return err;
+
+                    foreach (var item in inList.List)
+                    {
+                        err = WalkIdentifiers(scope, item, sources, allowProjected);
+                        if (err is not null) return err;
+                    }
+                    return null;
                 }
-                return null;
-            }
 
             case AstExpr.InSubquery inSubquery:
-            {
-                var err = inSubquery.Expression is null
-                    ? null
-                    : WalkIdentifiers(scope, inSubquery.Expression, sources, allowProjected);
-                if (err is not null) return err;
+                {
+                    var err = inSubquery.Expression is null
+                        ? null
+                        : WalkIdentifiers(scope, inSubquery.Expression, sources, allowProjected);
+                    if (err is not null) return err;
 
-                return ValidateQueryBody(scope, inSubquery.SubQuery);
-            }
+                    return ValidateQueryBody(scope, inSubquery.SubQuery);
+                }
 
             case AstExpr.Exists exists:
                 return ValidateQueryBody(scope, exists.SubQuery);

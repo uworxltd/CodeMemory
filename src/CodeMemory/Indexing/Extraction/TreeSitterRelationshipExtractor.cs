@@ -213,46 +213,46 @@ public sealed class TreeSitterRelationshipExtractor : IRelationshipExtractor
                 return null;
             case "identifier":
             case "attribute_identifier":
-            {
-                var receiverName = receiver.Text;
-                if (string.IsNullOrWhiteSpace(receiverName))
-                    return null;
-
-                if (receiverName is "this" or "self" or "base")
-                    return findEnclosingTypeFullName(receiver, ctx);
-                if (receiverName is "super")
-                    return null;
-
-                var typeName = findDeclaredTypeName(receiver, receiverName);
-                if (typeName is not null && !primitiveTypes.Contains(typeName))
                 {
-                    var typeSymbol = resolveSymbol(typeName, ctx, typesOnly: true);
-                    if (typeSymbol != null)
-                        return typeSymbol.FullName;
-                }
+                    var receiverName = receiver.Text;
+                    if (string.IsNullOrWhiteSpace(receiverName))
+                        return null;
 
-                // Static call on an in-index type (e.g. MyUtil.helper()) where the
-                // receiver identifier is the type name itself.
-                var receiverTypeSymbol = resolveSymbol(receiverName, ctx, typesOnly: true);
-                return receiverTypeSymbol?.FullName;
-            }
+                    if (receiverName is "this" or "self" or "base")
+                        return findEnclosingTypeFullName(receiver, ctx);
+                    if (receiverName is "super")
+                        return null;
+
+                    var typeName = findDeclaredTypeName(receiver, receiverName);
+                    if (typeName is not null && !primitiveTypes.Contains(typeName))
+                    {
+                        var typeSymbol = resolveSymbol(typeName, ctx, typesOnly: true);
+                        if (typeSymbol != null)
+                            return typeSymbol.FullName;
+                    }
+
+                    // Static call on an in-index type (e.g. MyUtil.helper()) where the
+                    // receiver identifier is the type name itself.
+                    var receiverTypeSymbol = resolveSymbol(receiverName, ctx, typesOnly: true);
+                    return receiverTypeSymbol?.FullName;
+                }
             case "member_expression":
             case "field_access":
-            {
-                // a.b.method() — recurse into the innermost object.
-                var objField = receiver.Fields.FirstOrDefault(f => f.Key == "object");
-                return objField.Key != null ? resolveReceiverType(objField.Value, ctx) : null;
-            }
+                {
+                    // a.b.method() — recurse into the innermost object.
+                    var objField = receiver.Fields.FirstOrDefault(f => f.Key == "object");
+                    return objField.Key != null ? resolveReceiverType(objField.Value, ctx) : null;
+                }
             case "new_expression":
             case "object_creation_expression":
-            {
-                var typeField = receiver.Fields.FirstOrDefault(f => f.Key is "constructor" or "type");
-                if (typeField.Key == null) return null;
-                var typeName = extractTypeName(typeField.Value);
-                if (typeName == null || primitiveTypes.Contains(typeName)) return null;
-                var typeSymbol = resolveSymbol(typeName, ctx, typesOnly: true);
-                return typeSymbol?.FullName;
-            }
+                {
+                    var typeField = receiver.Fields.FirstOrDefault(f => f.Key is "constructor" or "type");
+                    if (typeField.Key == null) return null;
+                    var typeName = extractTypeName(typeField.Value);
+                    if (typeName == null || primitiveTypes.Contains(typeName)) return null;
+                    var typeSymbol = resolveSymbol(typeName, ctx, typesOnly: true);
+                    return typeSymbol?.FullName;
+                }
             default:
                 return null;
         }
@@ -367,37 +367,37 @@ public sealed class TreeSitterRelationshipExtractor : IRelationshipExtractor
             case "optional_parameter":
             case "field_definition":
             case "property_signature":
-            {
-                var nameField = node.Fields.FirstOrDefault(f => f.Key == "name");
-                if (nameField.Key == null || nameField.Value.Text != name)
-                    return null;
-                var typeField = node.Fields.FirstOrDefault(f => f.Key == "type");
-                return typeField.Key != null ? declaredTypeText(typeField.Value) : null;
-            }
+                {
+                    var nameField = node.Fields.FirstOrDefault(f => f.Key == "name");
+                    if (nameField.Key == null || nameField.Value.Text != name)
+                        return null;
+                    var typeField = node.Fields.FirstOrDefault(f => f.Key == "type");
+                    return typeField.Key != null ? declaredTypeText(typeField.Value) : null;
+                }
             case "variable_declarator":
-            {
-                var nameField = node.Fields.FirstOrDefault(f => f.Key == "name");
-                if (nameField.Key == null || nameField.Value.Text != name)
-                    return null;
-                var typeField = node.Fields.FirstOrDefault(f => f.Key == "type");
-                return typeField.Key != null ? declaredTypeText(typeField.Value) : null;
-            }
+                {
+                    var nameField = node.Fields.FirstOrDefault(f => f.Key == "name");
+                    if (nameField.Key == null || nameField.Value.Text != name)
+                        return null;
+                    var typeField = node.Fields.FirstOrDefault(f => f.Key == "type");
+                    return typeField.Key != null ? declaredTypeText(typeField.Value) : null;
+                }
             case "field_declaration":
             case "local_variable_declaration":
             case "variable_declaration":
-            {
-                var typeField = node.Fields.FirstOrDefault(f => f.Key == "type");
-                if (typeField.Key == null)
-                    return null;
-                foreach (var field in node.Fields)
                 {
-                    if (field.Key != "declarator")
-                        continue;
-                    if (variableDeclaratorName(field.Value) == name)
-                        return declaredTypeText(typeField.Value);
+                    var typeField = node.Fields.FirstOrDefault(f => f.Key == "type");
+                    if (typeField.Key == null)
+                        return null;
+                    foreach (var field in node.Fields)
+                    {
+                        if (field.Key != "declarator")
+                            continue;
+                        if (variableDeclaratorName(field.Value) == name)
+                            return declaredTypeText(typeField.Value);
+                    }
+                    return null;
                 }
-                return null;
-            }
             default:
                 return null;
         }

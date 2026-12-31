@@ -581,13 +581,21 @@ public sealed class SqlQueryServiceJoinTests
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         await sym.UpsertAsync(new SymbolRecord
         {
-            Id = "s:OrphanB", Name = "OrphanB", Kind = "Class", FilePath = "/src/OrphanB.cs",
-            FullName = "OrphanB", LineStart = 1, LineEnd = 10, Modifiers = "public"
+            Id = "s:OrphanB",
+            Name = "OrphanB",
+            Kind = "Class",
+            FilePath = "/src/OrphanB.cs",
+            FullName = "OrphanB",
+            LineStart = 1,
+            LineEnd = 10,
+            Modifiers = "public"
         });
         var rel = store.GetCollection<string, RelationshipRecord>("relationships");
         await rel.UpsertAsync(new RelationshipRecord
         {
-            Id = "r:orphan", SourceSymbolId = "s:NONEXISTENT", TargetSymbolId = "s:NONEXISTENT",
+            Id = "r:orphan",
+            SourceSymbolId = "s:NONEXISTENT",
+            TargetSymbolId = "s:NONEXISTENT",
             RelationshipType = "Orphan"
         });
 
@@ -608,13 +616,21 @@ public sealed class SqlQueryServiceJoinTests
         var sym = store.GetCollection<string, SymbolRecord>("symbols");
         await sym.UpsertAsync(new SymbolRecord
         {
-            Id = "s:OrphanB", Name = "OrphanB", Kind = "Class", FilePath = "/src/OrphanB.cs",
-            FullName = "OrphanB", LineStart = 1, LineEnd = 10, Modifiers = "public"
+            Id = "s:OrphanB",
+            Name = "OrphanB",
+            Kind = "Class",
+            FilePath = "/src/OrphanB.cs",
+            FullName = "OrphanB",
+            LineStart = 1,
+            LineEnd = 10,
+            Modifiers = "public"
         });
         var rel = store.GetCollection<string, RelationshipRecord>("relationships");
         await rel.UpsertAsync(new RelationshipRecord
         {
-            Id = "r:orphan", SourceSymbolId = "s:NONEXISTENT", TargetSymbolId = "s:NONEXISTENT",
+            Id = "r:orphan",
+            SourceSymbolId = "s:NONEXISTENT",
+            TargetSymbolId = "s:NONEXISTENT",
             RelationshipType = "Orphan"
         });
 

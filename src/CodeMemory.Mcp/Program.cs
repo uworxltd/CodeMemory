@@ -5,6 +5,7 @@ using CodeMemory.Indexing.Git;
 using CodeMemory.Indexing.Parsing;
 using CodeMemory.Indexing.Search;
 using CodeMemory.Mcp;
+using CodeMemory.Mcp.Extensions;
 using CodeMemory.Services;
 using CodeMemory.Services.Architecture;
 using CodeMemory.Services.Git;
@@ -86,7 +87,7 @@ if (debug)
 else
 {
     builder.Logging.ClearProviders();
-    builder.Logging.AddProvider(new CodeMemory.Mcp.CodeMemoryFileLoggerProvider(repoRoot, version));
+    builder.Logging.AddProvider(new CodeMemoryFileLoggerProvider(repoRoot, version));
 }
 
 // Storage
@@ -139,7 +140,7 @@ builder.Services.AddSingleton<RelationshipQueryService>();
 builder.Services.AddSingleton<CodeMemory.Indexing.Graph.IDependencyGraphService, DependencyGraphService>();
 builder.Services.AddSingleton<CodeMemory.Indexing.Architecture.IArchitectureService, ArchitectureService>();
 builder.Services.AddSingleton<CodeMemory.Indexing.Architecture.IComponentClusteringService, ComponentClusteringService>();
-builder.Services.AddSingleton<CodeMemory.Indexing.Git.IGitHistoryService, GitHistoryService>();
+builder.Services.AddSingleton<IGitHistoryService, GitHistoryService>();
 builder.Services.AddSingleton<CodeMemory.Mcp.Services.IEditContextService, CodeMemory.Mcp.Services.EditContextService>();
 
 // MCP server (stdio transport) — only in normal mode, not --debug
@@ -147,11 +148,11 @@ if (!debug)
 {
     builder.Services.AddMcpServer()
         .WithStdioServerTransport()
-        .WithToolsFromAssembly(typeof(CodeMemory.Mcp.McpTools).Assembly)
+        .WithToolsFromAssembly(typeof(McpTools).Assembly)
         .WithToolsFromAssembly(typeof(CodeMemory.Mcp.Tools.SqlQueryTool).Assembly)
-        .WithResourcesFromAssembly(typeof(CodeMemory.Mcp.McpTools).Assembly)
+        .WithResourcesFromAssembly(typeof(McpTools).Assembly)
         .WithResourcesFromAssembly(typeof(SchemaResources).Assembly)
-        .WithPromptsFromAssembly(typeof(CodeMemory.Mcp.McpTools).Assembly);
+        .WithPromptsFromAssembly(typeof(McpTools).Assembly);
 }
 
 var app = builder.Build();

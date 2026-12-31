@@ -1,11 +1,13 @@
+using CodeMemory.Storage;
 using Memori.Storage;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.VectorData;
 
-namespace CodeMemory.Storage;
+namespace CodeMemory.Mcp.Extensions;
 
-public static class ServiceCollectionExtensions
+static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddCodeMemoryInMemoryStorage(this IServiceCollection services,
         string repoRoot,
@@ -33,5 +35,4 @@ public static class ServiceCollectionExtensions
         var store = new InMemoriVectorStore();
         return new StorageService(repoRoot, logger, store, embeddingGenerator, configuredDimension);
     }
-
 }
