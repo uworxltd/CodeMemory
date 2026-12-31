@@ -2,10 +2,11 @@
 
 ## Overview
 
-CodeMemory is released in two channels that share the same version number:
+CodeMemory is released in three channels that share the same version number:
 
 1. **GitHub Release** — self-contained binaries for each platform (triggered by git tag)
-2. **NPM package** (`@uworx/code-memory`) — CLI wrapper that downloads the platform-specific binary on install
+2. **NuGet package** (`CodeMemory`) — the library, for `PackageReference` consumers (triggered by the same git tag)
+3. **NPM package** (`@uworx/code-memory`) — CLI wrapper that downloads the platform-specific binary on install
 
 ## Step-by-Step
 
@@ -35,17 +36,21 @@ Review these files (they live at the repo root and publish with the repo):
 
 Reflect user-facing changes only where they make sense against the existing structure — no filler, and each piece of info belongs in exactly one of these files, not repeated.
 
-### 3. Tag and push to trigger the binary build
+### 3. Tag and push
 
 ```bash
 git tag v1.1.0
 git push origin v1.1.0
 ```
 
-This triggers the **Release** GitHub Action (`.github/workflows/cd.yml`) which:
-- Builds the project for each platform in the build matrix (`win-x64` initially)
-- Zips the publish folder (including Tree-sitter native binaries) into `code-memory-{rid}.zip`
-- Creates a GitHub Release with the attached bundle
+The tag must be a semver greater than the latest `CodeMemory` version already on nuget.org (0.6.0 as of the first publish from this repo). The tag version is the NuGet package version. `src/CodeMemory/CodeMemory.csproj` `<Version>` is only the local pack fallback; the workflow overrides it.
+
+This triggers two GitHub Actions:
+
+- **Release** (`.github/workflows/cd.yml`) — builds each platform in the matrix (`win-x64` initially), zips the publish folder (including Tree-sitter native binaries) into `code-memory-{rid}.zip`, and creates a GitHub Release with the attached bundle.
+- **NuGet** (`.github/workflows/nuget.yml`) — builds and tests, packs `src/CodeMemory/CodeMemory.csproj` (not the MCP tool), and pushes `CodeMemory.{version}.nupkg` plus the `.snupkg` to nuget.org.
+
+To publish a library package without a tag, run the **NuGet** workflow manually (`workflow_dispatch`) and pass the version without a `v` prefix (for example `0.8.3`). That does not create the GitHub Release or the npm-consumed binaries.
 
 ### 4. Wait for the build to finish
 
@@ -55,7 +60,19 @@ Verify the release exists at:
 The launcher downloads the matching binary from:
 `https://github.com/uworxltd/CodeMemory/releases/download/v1.1.0/code-memory-win-x64.zip`
 
-### 5. Publish the NPM package
+### 5. Confirm the NuGet publish
+
+The **NuGet** workflow pushes the library package. It does not publish `CodeMemory.Mcp`. Confirm `CodeMemory` at the tag version on nuget.org. The package is `net11.0` and includes `runtimes/win-x64/native/tree-sitter-kotlin.dll`.
+
+Before the first tag from this repo, add a [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) policy on the `khurram-uworx` nuget.org account (the same account `NuGet/login` uses):
+
+- Repository owner: `uworxltd`
+- Repository: `CodeMemory`
+- Workflow file: `nuget.yml` (file name only)
+
+That account must own the existing `CodeMemory` package. Without the policy, the NuGet job fails at login. The binary Release job does not depend on it.
+
+### 6. Publish the NPM package
 
 ```bash
 cd packages/code-memory
@@ -64,7 +81,7 @@ npm publish
 
 > The NPM package must be published **after** the GitHub Release exists, because the launcher downloads the binary from the release on first run.
 
-### 6. Verify
+### 7. Verify
 
 ```bash
 npx @uworx/code-memory --version
@@ -72,9 +89,16 @@ npx @uworx/code-memory --version
 npx @uworx/code-memory --repo /some/project
 ```
 
+For the library package:
+
+```bash
+dotnet add package CodeMemory --version 1.1.0
+```
+
 ## Important Notes
 
-- **Version alignment**: The git tag (`v1.1.0`) and NPM version (`1.1.0`) must match (tag has `v` prefix, NPM does not).
+- **Version alignment**: The git tag (`v1.1.0`), NuGet package version (`1.1.0`), and NPM version (`1.1.0`) must match (tag has `v` prefix, NuGet and NPM do not).
+- **NuGet id**: Publish stays on the existing `CodeMemory` id. Do not pack the MCP project in this workflow; it remains a `PackAsTool` and is not pushed.
 - **`@uworx` scope**: Requires `--access public` when publishing (set in `publishConfig`).
 - **Platform support matrix**: Add new RIDs to the build matrix in `cd.yml` and the `ridMap` in `download-binary.js`.
 
