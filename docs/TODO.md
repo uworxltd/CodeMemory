@@ -30,15 +30,15 @@ NuGet.org already has package id `CodeMemory`:
 
 `khurram-uworx/CodeMemory`'s `cd.yml` does not push NuGet (binaries + GHCR only). The existing 0.6.0 publish was not from that workflow. Owners are not in the catalog API. Nivara's workflow hardcodes NuGet user `khurram-uworx`; that does not prove that account owns `CodeMemory`.
 
-## Decisions — blocked until the human clears them
+## Decisions — cleared
 
-Implementation does not start until these are confirmed. Recommended answers are marked.
+Cleared by the human after G1. Do not reopen these during implementation.
 
-1. **Publish onto the existing id `CodeMemory` from this repo.** Recommended: yes. Next version must be greater than `0.6.0`. Local fallback `0.8.2` is unused and valid. The published package will be `net11.0` only (drops `net10.0`) and its repository URL will be `uworxltd/CodeMemory`. Do not set `PackageValidationBaselineVersion` to `0.6.0` — baseline validation fails when a shipped TFM is dropped.
-2. **NuGet login user.** Recommended: `user: ${{ secrets.NUGET_USER }}` as documented, not a hardcoded profile. The secret must be the nuget.org profile that owns package `CodeMemory`. Alternative: hardcode `khurram-uworx` to match Nivara, only if that account owns this package.
-3. **Workflow file name `nuget.yml`.** Recommended: yes. The trusted-publishing policy must use workflow file `nuget.yml`, repository owner `uworxltd`, repository `CodeMemory`. Keep the existing tag-triggered binary `cd.yml` unchanged so one `v*` tag still produces the GitHub Release and, separately, the library package.
-4. **Scope is the library only.** Recommended: yes. Do not pack or push `CodeMemory.Mcp` (it is `PackAsTool`). Do not change MCP `Version` / `FileVersion`, `packages/code-memory/package.json`, or the npm release order in `RELEASING.md`.
-5. **No icon, no API baseline, no new `Directory.Build.props`.** Recommended: yes. There is no icon asset. A shared props file would change versioning for the MCP host and tests for no second library package. Icon and a post-first-publish validation baseline are follow-ups, not this change.
+1. **Publish onto the existing id `CodeMemory` from this repo.** Yes. Next version must be greater than `0.6.0`. Local fallback `0.8.2` is unused and valid. The published package will be `net11.0` only (drops `net10.0`) and its repository URL will be `uworxltd/CodeMemory`. Do not set `PackageValidationBaselineVersion` to `0.6.0` — baseline validation fails when a shipped TFM is dropped.
+2. **NuGet login user.** Follow the Nivara workflow: hardcode `user: khurram-uworx` in `NuGet/login@v1`. No `NUGET_USER` secret. The human will add the nuget.org trusted-publishing policy for that account, repository owner `uworxltd`, repository `CodeMemory`, workflow file `nuget.yml`.
+3. **Workflow file name `nuget.yml`.** Yes. Keep the existing tag-triggered binary `cd.yml` unchanged so one `v*` tag still produces the GitHub Release and, separately, the library package.
+4. **Scope is the library only.** Yes. Do not pack or push `CodeMemory.Mcp` (it is `PackAsTool`). Do not change MCP `Version` / `FileVersion`, `packages/code-memory/package.json`, or the npm release order in `RELEASING.md`.
+5. **No icon, no API baseline, no new `Directory.Build.props`.** Yes. There is no icon asset. A shared props file would change versioning for the MCP host and tests for no second library package. Icon and a post-first-publish validation baseline are follow-ups, not this change.
 
 Out of scope even after clearance: switching `khurram-uworx/CodeMemory` off its vendored copy. That repo is not in this workspace. It can `PackageReference` `CodeMemory` only after a version from this pipeline exists on nuget.org.
 
@@ -122,7 +122,7 @@ jobs:
         uses: NuGet/login@v1
         id: login
         with:
-          user: ${{ secrets.NUGET_USER }}
+          user: khurram-uworx
       - name: Push CodeMemory to NuGet
         run: |
           dotnet nuget push artifacts/CodeMemory.${{ env.VERSION }}.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
@@ -131,7 +131,7 @@ jobs:
 
 Request the API key immediately before push (keys last 1 hour and are single-use). `contents: read` is enough; this workflow does not create a GitHub Release.
 
-If decision 2 is amended to a hardcoded user, replace the secret reference and do not add a secret prerequisite.
+Login user is hardcoded `khurram-uworx`, matching Nivara. Do not add a `NUGET_USER` secret.
 
 Register `nuget.yml` in `CodeMemory.slnx` next to the other workflow files.
 
@@ -141,7 +141,7 @@ Add a NuGet channel that shares the git tag version with the existing binary and
 
 - Tag `vX.Y.Z` runs `cd.yml` (binaries) and `nuget.yml` (library package `CodeMemory` version `X.Y.Z`).
 - Manual dispatch can publish a version without a tag; it must still be greater than the latest nuget.org version (`0.6.0` today).
-- Prerequisites, outside this repo: nuget.org trusted-publishing policy for owner `uworxltd`, repo `CodeMemory`, workflow file `nuget.yml`, owned by the account that owns package `CodeMemory`; GitHub Actions secret `NUGET_USER` set to that profile name.
+- Prerequisite, outside this repo: on the `khurram-uworx` nuget.org account, a trusted-publishing policy for repository owner `uworxltd`, repository `CodeMemory`, workflow file `nuget.yml`. That account must own package `CodeMemory`.
 - npm publish order is unchanged: still after the GitHub Release exists, because the launcher downloads binaries from that release.
 
 ## Blast radius
@@ -160,7 +160,7 @@ Add a NuGet channel that shares the git tag version with the existing binary and
 2. `dotnet pack src/CodeMemory/CodeMemory.csproj --configuration Release -p:PackageVersion=0.8.2 -o <temp>` and inspect the nupkg: `lib/net11.0/CodeMemory.dll`, `README.md`, `runtimes/win-x64/native/tree-sitter-kotlin.dll`, plus a sibling `.snupkg`. Adjust the workflow required-entry list to the paths actually produced.
 3. `dotnet format CodeMemory.slnx whitespace` before each commit that touches formatted files. Before push, `dotnet format CodeMemory.slnx whitespace --verify-no-changes --no-restore`.
 4. Do not run `dotnet test` during implementation until the human confirms. The workflow runs the CI filter (`Category!=Integration`) on the publish job. After the PR exists, the session instruction is to execute the PR test plan.
-5. Do not push to nuget.org from this machine. Live publish stays on the workflow, and it cannot succeed until the human creates the trusted-publishing policy and sets `NUGET_USER`.
+5. Do not push to nuget.org from this machine. Live publish stays on the workflow, and it cannot succeed until the human creates the trusted-publishing policy on the `khurram-uworx` nuget.org account for workflow file `nuget.yml`.
 
 ## Planned commits
 
@@ -173,7 +173,7 @@ Add a NuGet channel that shares the git tag version with the existing binary and
 
 ## GitHub issues log
 
-- [ ] (not filed) NuGet trusted publishing and `NUGET_USER` are external setup; track only if the human wants an issue for the one-time nuget.org policy.
+- [ ] (not filed) Trusted publishing for `khurram-uworx` / `uworxltd/CodeMemory` / `nuget.yml` is external setup; track only if the human wants an issue for that one-time nuget.org policy.
 - [ ] (not filed) After the first version from this repo is on nuget.org, consider `PackageValidationBaselineVersion` against that version. Do not baseline against 0.6.0 (`net10.0` drop).
 - [ ] (not filed) `khurram-uworx/CodeMemory` still vendors library source. Switch it to `PackageReference` only after a package from this pipeline exists.
 - [ ] (not filed) Library package ships `tree-sitter-kotlin` for `win-x64` only. Other RIDs are an existing content gap, not introduced here.
