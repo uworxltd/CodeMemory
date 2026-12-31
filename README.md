@@ -37,7 +37,7 @@ All tools return structured JSON. No freeform prompts, no chat. One STDIO proces
 - [![Npm](https://badgen.net/npm/v/@uworx/code-memory)](https://npmjs.com/package/@uworx/code-memory)
 - [![NuGet](https://badgen.net/nuget/v/CodeMemory)](https://www.nuget.org/packages/CodeMemory)
 
-The npm package is the MCP server. The NuGet package is the indexing library; it does not include the host, the in-memory store, or SQL.
+The npm package downloads and launches the MCP server. The NuGet package is the indexing library; it does not include the host, the in-memory store, or SQL.
 
 ## Quick Start
 
