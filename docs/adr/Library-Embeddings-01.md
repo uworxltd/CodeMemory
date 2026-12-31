@@ -6,14 +6,9 @@
 
 CodeMemory uses `IEmbeddingGenerator<string, Embedding<float>>` from `Microsoft.Extensions.AI` for all vector embedding needs — indexing source code chunks and embedding search queries for semantic search. The interface is injectable and swappable via DI registration in `Program.cs`.
 
-Both hosts register the same default implementation:
+The STDIO host is the only host in this repo. `Program.cs` registers `NgramEmbeddingGenerator` and exposes `IEmbeddingGenerator` as a normalizing wrapper around it. That wrapper is the L2 owner. Callers do not normalize again.
 
-| Host | Registration |
-|---|---|
-| `CodeMemory.Mcp` (STDIO) | `AddSingleton<IEmbeddingGenerator<string, Embedding<float>>, NgramEmbeddingGenerator>()` |
-| `CodeMemory.AspNet` | Same, in `Program.cs` |
-
-The STDIO implementation lives in this repo at `src/CodeMemory.Mcp/Embeddings/NgramEmbeddingGenerator.cs` (`CodeMemory.Mcp.Embeddings`). It is not a library type. `Program.cs` is the only production registration. The algorithm was copied from Memori so existing indexes stay comparable; Memori is not a package dependency.
+The implementation lives at `src/CodeMemory.Mcp/Embeddings/NgramEmbeddingGenerator.cs` (`CodeMemory.Mcp.Embeddings`). It is not a library type. The algorithm was copied from Memori so existing indexes stay comparable; Memori is not a package dependency.
 
 ### How it works
 
@@ -47,7 +42,7 @@ Key properties:
 
 ### 1. Deterministic cross-session consistency (fatal if violated)
 
-CodeMemory.AspNet's indexing and querying may run in separate process lifetimes — indexing happens in `IndexingHostedService` at startup, while MCP tools serve queries later (possibly in a new process after restart). An embedding generator with external state (model file on disk, network service, random seed) would risk:
+Indexing starts in the background before the STDIO host accepts requests, and a later process may query an index built earlier. An embedding generator with external state (model file on disk, network service, random seed) would risk:
 
 - Different vectors for the same text when loaded in a different process
 - Model-load failures blocking search while indexing succeeded
@@ -76,35 +71,7 @@ For this domain, n-gram similarity approximates meaningful relatedness surprisin
 
 ### 5. Swappable via DI
 
-Users who need true semantic understanding can replace the generator at registration time:
-
-```csharp
-// In Program.cs — replace the default:
-builder.Services.AddSingleton<
-    IEmbeddingGenerator<string, Embedding<float>>,
-    OpenAIEmbeddingGenerator>(); // or Azure, ONNX, etc.
-```
-
-The `CodeMemory.AspNet.Extensions` project provides two ONNX-based alternatives as reference implementations:
-
-| Provider | Config value | Implementation | Dependencies |
-|---|---|---|---|
-| **Raw ONNX Runtime** | `"onnx"` | `BertOnnxEmbeddingGenerator` — custom `IEmbeddingGenerator` using `Microsoft.ML.OnnxRuntime` directly, showing tokenization, inference, mean pooling, and L2 normalization | `Microsoft.ML.OnnxRuntime` |
-| **SK ONNX Connector** | `"sk-connector-onnx"` | Uses `AddBertOnnxEmbeddingGenerator()` from `Microsoft.SemanticKernel.Connectors.Onnx` — production-grade wrapper | `Microsoft.SemanticKernel.Connectors.Onnx` |
-
-Both require the [bge-micro-v2](https://huggingface.co/TaylorAI/bge-micro-v2) ONNX model (~69MB, 384-dim), downloadable via `download-models.ps1`. Configure via `appsettings.json`:
-
-```json
-{
-  "Embedding": {
-    "Provider": "onnx",
-    "OnnxModelPath": "models/bge-micro-v2/model.onnx",
-    "OnnxVocabPath": "models/bge-micro-v2/vocab.txt"
-  }
-}
-```
-
-All downstream code (`IndexingEngine`, `SemanticSearchService`, `SqlQueryService`) works unchanged because they depend only on the `IEmbeddingGenerator` abstraction.
+Users who need true semantic understanding can replace the inner generator at registration time and keep the normalizing wrapper. Callers do not normalize. The wrapper is the L2 owner, so indexing, semantic search, and SQL still see one unit vector. Registering a generator without that wrapper is not a safe swap.
 
 ---
 
@@ -113,10 +80,10 @@ All downstream code (`IndexingEngine`, `SemanticSearchService`, `SqlQueryService
 ### Positive
 
 - Zero-friction onboarding — no model setup needed
-- Fast startup in both hosts
+- Fast startup — no model load before `ping`
 - Cross-process/session consistency guaranteed
-- All storage providers (inmemory, sqlite, pgvector, sqlserver) work identically
-- Easy to swap for ML-based generator later
+- One in-memory store; no second backend to keep in sync
+- Easy to swap the inner generator later, provided the host wrapper stays in front of it
 
 ### Negative (limitations)
 
@@ -148,7 +115,7 @@ Coding agents that consume CodeMemory's MCP tools must understand that `semantic
 ## Compliance
 
 - The `IEmbeddingGenerator` abstraction MUST remain the sole embedding interface — no production code outside `CodeMemory.Mcp/Program.cs` should reference `NgramEmbeddingGenerator` directly.
-- Default DI registration MUST remain `NgramEmbeddingGenerator` unless a specific embedding model is configured.
+- Default DI registration MUST remain `NgramEmbeddingGenerator` behind the normalizing wrapper, unless a specific embedding model is configured as the inner generator.
 - All embedding quality documentation (`AGENTS.md`, tool descriptions) MUST reference these limitations.
 - A future ADR may revisit defaults if a lightweight, zero-dependency ML embedding becomes feasible (e.g., ONNX-based BERT distilled to < 10MB).
 
@@ -160,6 +127,6 @@ Coding agents that consume CodeMemory's MCP tools must understand that `semantic
 |---|---|
 | **OpenAI / Azure OpenAI embeddings** | Requires API key, network, billing; adds startup latency; breaks offline/dev scenarios; DI-swappable so not a replacement for the default |
 | **ONNX local model (BERT-mini/LaBSE)** | Adds 5–50MB binary + ~2s load time; overkill for default; can be added via DI later |
-| **Raw ONNX Runtime custom implementation** | Educational but heavier; implemented in `CodeMemory.AspNet.Extensions` as `BertOnnxEmbeddingGenerator` — demonstrates the full pipeline (tokenization → inference → pooling → normalization) for learning purposes |
+| **Raw ONNX Runtime custom implementation** | Educational but heavier; not in this repo. A future generator can be registered behind the host wrapper without a new project |
 | **DeterministicEmbeddingGenerator** (64-dim, word-hash based) | Lower quality than n-gram; 64-dim limits downstream vector-store compatibility; 1536 maintains compatibility with standard embedding dimensions |
 | **Skip embeddings entirely (keyword-only search)** | Rejected — even crude vector search (n-gram) outperforms bag-of-words for ranking; dimension reduction would lose too much signal |

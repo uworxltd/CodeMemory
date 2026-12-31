@@ -26,7 +26,7 @@ CodeMemory/
 │   │   │   └── Query/            # SymbolQueryService, RelationshipQueryService, SemanticSearchService
 │   │   └── Storage/              # IStorageService, StorageService, record types
 │   └── CodeMemory.Mcp/           # STDIO MCP host (the only host in this repo)
-│       ├── Embeddings/           # NgramEmbeddingGenerator
+│       ├── Embeddings/           # NgramEmbeddingGenerator, NormalizingEmbeddingGenerator
 │       ├── Extensions/           # in-memory storage wiring
 │       ├── SqlQuery/             # SQL query: SqlParserCS → LINQ over the in-memory store
 │       └── Storage/              # InMemoryVectorStore
@@ -53,7 +53,7 @@ CodeMemory (library — no ASP.NET dep)
   ├── ModelContextProtocol                       (MCP server types + tool attributes)
   ├── Microsoft.CodeAnalysis.CSharp              (Roslyn parsing for C#)
   ├── TreeSitter.DotNet                          (Tree-sitter parsing for TS/JS/Java/Python/Go/Rust/C/C++)
-  ├── SqlParserCS                                (SQL parsing for Mcp + AspNet query paths)
+  ├── SqlParserCS                                (SQL parsing for the STDIO sql_query path)
   └── Microsoft.Extensions.VectorData.Abstractions (VectorStore; STDIO in-memory store is in CodeMemory.Mcp)
 
 CodeMemory.Mcp (stdio MCP host — the only host in this repo)
@@ -66,80 +66,66 @@ CodeMemory.Mcp (stdio MCP host — the only host in this repo)
 Rules:
 - `CodeMemory` is a pure library (`Microsoft.NET.Sdk`, `OutputType Library`) with zero ASP.NET dependency. It does not construct a vector store or an embedding generator.
 - `CodeMemory.Mcp` is the only host in this repository. It owns the in-memory `VectorStore`, the default n-gram generator, STDIO transport, and `sql_query`.
-- `IEmbeddingGenerator<string, Embedding<float>>` is optional on `StorageService` (null means no chunk embeddings). The STDIO host always registers `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`.
-- There is no `CodeMemory.AspNet`, `CodeMemory.Storage`, `CodeMemory.AspNet.Extensions`, `CodeMemory.AppHost`, or `CodeMemory.ServiceDefaults` project in this repository. Later sections that name them describe a host that is not here. Do not create those projects from this document.
+- `IEmbeddingGenerator<string, Embedding<float>>` is optional on `StorageService` (null means no chunk embeddings). The STDIO host registers `NgramEmbeddingGenerator` and exposes the interface as a normalizing wrapper around it. Callers do not normalize again.
+- This repository is `CodeMemory`, `CodeMemory.Mcp`, tests, and probes. It does not contain an HTTP host, an extensions project, or a second storage project.
 - `CodeMemory.Tests` references `CodeMemory` and `CodeMemory.Mcp`.
 
 ---
-
-> Later sections that name `CodeMemory.AspNet`, `CodeMemory.Storage`, `CodeMemory.AspNet.Extensions`, `CodeMemory.AppHost`, or `CodeMemory.ServiceDefaults` describe a host that is not in this repository.
 
 ## Data Flow
 
 ### Indexing Pipeline (non-blocking on startup)
 
 ```
-Startup
-  ├─ IndexingHostedService.ExecuteAsync (BackgroundService in CodeMemory.AspNet)
-  │    ├─ Initialize all storage services upfront (MCP tools queryable immediately)
-  │    │
-  │    └─ For each repo (sequential):
-  │         ├─ set repo context
-  │         ├─ IndexingEngine.RunIndexingAsync (logic in CodeMemory)
-  │         │    ├─ storage.InitializeAsync()
-  │         │    ├─ crawler.WalkAsync() — walks repo, honors nested .gitignore (git-compliant semantics)
-  │         │    │
-  │         │    └─ for each supported file (routed by language):
-  │         │         ├─ ILanguageParser.ParseAsync() → ParseResult (Roslyn or Tree-sitter)
-  │         │         ├─ ISymbolExtractor.Extract() → List<Symbol>
-  │         │         ├─ IRelationshipExtractor.ExtractRelationships() → List<Relationship>
-  │         │         ├─ SemanticChunker.ChunkAll() → List<DocumentChunk>
-  │         │         └─ accumulate symbols + relationships + chunks
-  │         │    │
-  │         │    │  Language routing:
-  │         │    │    .cs             → RoslynCSharpParser + RoslynSymbolExtractor + ...
-  │         │    │    .ts/.tsx/.js    → TreeSitterParser + TreeSitterSymbolExtractor + ...
-  │         │    │    .java           → TreeSitterParser + TreeSitterSymbolExtractor + ...
-  │         │    │    .py             → TreeSitterParser + TreeSitterSymbolExtractor + ...
-  │         │    │    .go             → TreeSitterParser + TreeSitterSymbolExtractor + ...
-  │         │    │    .rs             → TreeSitterParser + TreeSitterSymbolExtractor + ...
-  │         │    │    .c/.h/.cpp/...  → TreeSitterParser + TreeSitterSymbolExtractor + ...
-  │         │    │    .txt/.md        → ILanguageParser (TextReader only) — no extraction
-  │         │    │
-  │         │    ├─ storage.StoreSymbolsAsync(allSymbols)
-  │         │    ├─ storage.StoreRelationshipsAsync(allRelationships)
-  │         │    │
-  │         │    └─ if IEmbeddingGenerator registered:
-  │         │         ├─ embeddingGenerator.GenerateAsync(chunkContents) → Embedding<float>[]
-  │         │         ├─ TensorPrimitives.Norm() per vector → L2-normalize
-  │         │         └─ storage.StoreChunksAsync(chunks with normalized embeddings)
+Startup (CodeMemory.Mcp)
+  ├─ Task.Run starts indexing before host.RunAsync()
+  │    └─ IndexingEngine.RunIndexingAsync (logic in CodeMemory)
+  │         ├─ storage.InitializeAsync()
+  │         ├─ crawler.WalkAsync() — walks repo, honors nested .gitignore (git-compliant semantics)
   │         │
-  │         └─ IndexingState.MarkCompleted(name) — ping tool reports indexingCompleted:true
+  │         └─ for each supported file (routed by language):
+  │              ├─ ILanguageParser.ParseAsync() → ParseResult (Roslyn or Tree-sitter)
+  │              ├─ ISymbolExtractor.Extract() → List<Symbol>
+  │              ├─ IRelationshipExtractor.ExtractRelationships() → List<Relationship>
+  │              ├─ SemanticChunker.ChunkAll() → List<DocumentChunk>
+  │              └─ accumulate symbols + relationships + chunks
+  │         │
+  │         │  Language routing:
+  │         │    .cs             → RoslynCSharpParser + RoslynSymbolExtractor + ...
+  │         │    .ts/.tsx/.js    → TreeSitterParser + TreeSitterSymbolExtractor + ...
+  │         │    .java           → TreeSitterParser + TreeSitterSymbolExtractor + ...
+  │         │    .py             → TreeSitterParser + TreeSitterSymbolExtractor + ...
+  │         │    .go             → TreeSitterParser + TreeSitterSymbolExtractor + ...
+  │         │    .rs             → TreeSitterParser + TreeSitterSymbolExtractor + ...
+  │         │    .c/.h/.cpp/...  → TreeSitterParser + TreeSitterSymbolExtractor + ...
+  │         │    .txt/.md        → text chunk only — no symbol extraction
+  │         │
+  │         ├─ storage.StoreSymbolsAsync(allSymbols)
+  │         ├─ storage.StoreRelationshipsAsync(allRelationships)
+  │         └─ if IEmbeddingGenerator registered:
+  │              ├─ generator.GenerateAsync(chunkContents) — host wrapper already L2-normalized
+  │              └─ storage.StoreChunksAsync(chunks with those vectors)
   │
-  └─ CodeMemory.Mcp (Task.Run — non-blocking before host.RunAsync)
-       └─ same IndexingEngine.RunIndexingAsync in background thread
-       └─ IndexingState.MarkCompleted(repoRoot) on completion
-       └─ MCP server loop starts immediately; ping reports indexing status
-
-Storage provider selection:
-  "Storage:Provider": "inmemory" (default), "sqlite", "pgvector", or "sqlserver"
-  Selected in Program.cs before repo loop — constructs the appropriate VectorStore + EF Core provider combination
+  └─ MCP server accepts requests immediately
+       └─ IndexingState.MarkCompleted(repoRoot) when the background index finishes
+       └─ ping reports indexingCompleted
 ```
+
+The STDIO store is the in-repo `InMemoryVectorStore`. There is no provider switch and no relational backend in this tree.
 
 Notes:
 - Relationship extraction is syntax-only (no SemanticModel) — sufficient for MVP cross-file references
 - External/BCL type references are omitted; only intra-repo relationships recorded
-- Full re-index on each startup (incremental planned); non-blocking in both hosts
-- SQL queries: InMemoryVectorStore backend (`Storage:Provider: "inmemory"`) uses SqlParserCS via `SqlQueryService`; relational backends (`sqlite`/`pgvector`/`sqlserver`) use `AspNetSqlQueryTool` forwarding to EF Core for symbols+relationships only (chunks via `semantic_search`)
+- Full re-index on each startup (incremental planned); indexing is non-blocking
+- SQL queries run through `SqlQueryService` against the in-memory collections
 
 ### Search Pipeline
 
 ```
 SemanticSearchService.SearchByTextAsync(query)
-  ├─ embeddingGenerator.GenerateAsync([query]) → Embedding<float>
-  ├─ TensorPrimitives.Norm() → L2-normalize query vector
-  ├─ storage.SearchChunksAsync(normalized, top) → vector store cosine similarity search
-  ├─ optional: filter results by minimumSimilarity threshold (score ≤ 1 - minSimilarity)
+  ├─ embeddingGenerator.GenerateAsync([query]) → Embedding<float> (already L2-normalized by the host wrapper)
+  ├─ storage.SearchChunksAsync(vector, top) → cosine similarity, higher is more similar
+  ├─ if minimumSimilarity > 0: keep Score >= minimumSimilarity
   └─ return ranked List<ScoredChunk>
 ```
 
@@ -174,9 +160,9 @@ SqlQueryTool.SqlQueryAsync("SELECT Name FROM SymbolRecord WHERE Kind = 'Class' L
        │    │    │    └─ SqlExpressionBuilder.BuildFilter<TRecord>(where) → Expression
        │    │    └─ Vector search (ORDER BY Similarity DESC):
        │    │         ├─ extract text from Content LIKE '%pattern%'
-       │    │         ├─ NgramEmbeddingGenerator → embedding vector
+       │    │         ├─ registered generator → embedding vector (host wrapper, already unit length)
        │    │         ├─ collection.SearchAsync(vector, top, options)
-       │    │         └─ return rows with __score (0-1)
+       │    │         └─ return rows with __score (cosine similarity; higher is more similar)
        │    └─ materializeSubqueriesAsync() in WHERE for all paths
        │
        ├─ Client-side post-processing (shared):
@@ -214,27 +200,7 @@ Indexing completes
             └─ batch complete → next debounce cycle
 ```
 
-The `ping` tool includes `"fileWatcherActive":true` once the watcher is running. Only active in the stdio Mcp host; AspNet host uses full re-index on startup plus optional cron-based scheduled rebuild (see below).
-
-### Scheduled Re-Indexing (Asp.Net Host)
-
-`RebuildIndexHostedService` provides cron-based periodic full rebuilds in the AspNet host, configured via `RebuildIndex:Cron` in `appsettings.json`:
-
-```
-RebuildIndexHostedService.ExecuteAsync
-  └─ wait for next cron occurrence (via Cronos)
-       └─ rebuildAsync()
-            ├─ SemaphoreSlim gate (prevents overlapping rebuilds)
-            ├─ for each registered repo:
-            │    ├─ git pull --ff-only (if GitUrl set)
-            │    ├─ storage.ClearAllAsync()
-            │    ├─ IndexingState.MarkIncomplete(name)
-            │    ├─ IndexingEngine.RunIndexingAsync(path) with retry
-            │    └─ IndexingState.MarkCompleted(name)
-            └─ wait for next cron occurrence
-```
-
-If no `RebuildIndex:Cron` is configured, the service skips silently. Retry logic (count + exponential backoff) is shared with the startup `IndexingHostedService` via `IndexingOptions`.
+The `ping` tool includes `"fileWatcherActive":true` once the watcher is running.
 
 ### Architecture Intelligence Queries
 
@@ -267,25 +233,22 @@ get_symbol_history / get_hotspots
 
 ---
 
-## Storage Providers
+## Storage
 
-Configurable via `Storage:Provider` in appsettings.json:
+This tree is the STDIO host plus the in-repo `InMemoryVectorStore`, on `Microsoft.Extensions.VectorData.Abstractions` 11.1.0. There is no provider switch, no Semantic Kernel connector, and no hybrid relational store. Data is ephemeral (lost on restart), which is what agent sessions and CI need.
 
-| Provider | Vector Store | Relational Store | Symbol/Relationship Query | Chunk Query |
-|---|---|---|---|---|
-| `"inmemory"` | `InMemoryVectorStore` (`CodeMemory.Mcp`) | None — all in vector store collections | LINQ over `InMemoryVectorStore` | LINQ over `InMemoryVectorStore` |
-| `"sqlite"` | `SqliteVectorStore` (SK) | EF Core SQLite (`CodeMemoryDbContext`) | SQL via EF Core (`AspNetSqlQueryTool`) | Vector store (`semantic_search`) |
-| `"pgvector"` | `PostgresVectorStore` (SK) | EF Core Npgsql | SQL via EF Core (`AspNetSqlQueryTool`) | Vector store (`semantic_search`) |
-| `"sqlserver"` | `SqlServerVectorStore` (SK) | EF Core SQL Server | SQL via EF Core (`AspNetSqlQueryTool`) | Vector store (`semantic_search`) |
+### STDIO VectorData decisions
 
-- **`"inmemory"`** (default) — `InMemoryVectorStore` in `CodeMemory.Mcp`. No persistence, data lost on restart. No external dependencies. Best for CI/testing/agent sessions.
-- **`"sqlite"`** — `SqliteVectorStore` via `Microsoft.SemanticKernel.Connectors.SqliteVec`. Persistent storage at `.codememory/sqlvec.db` per repo. Uses `HybridStorageService` — symbols/relationships in EF Core SQLite tables, chunks in vector store.
-- **`"pgvector"`** — `PostgresVectorStore` + EF Core PostgreSQL (Npgsql). Per-repo schema isolation. Requires PostgreSQL + pgvector extension.
-- **`"sqlserver"`** — `SqlServerVectorStore` + EF Core SQL Server. Per-repo schema isolation. Requires SQL Server.
+These are decided. Do not reopen them in a docs pass.
 
-Relational providers (`sqlite`/`pgvector`/`sqlserver`) use `HybridStorageService` — symbols and relationships in EF Core tables for efficient relational SQL, chunks in the vector store for similarity search. The `Mcp` (stdio) host always uses `InMemoryVectorStore` only.
+1. **Manual embedding stays.** Chunk embeddings remain a retrievable float vector. Indexing, semantic search, and SQL keep calling `IEmbeddingGenerator`. Do not switch the property to a string source type, and do not add store-owned embedding generation. Automatic embedding does not return the stored vector, and search, SQL re-rank, and storage tests need that vector back.
+2. **DataIngestion is watch-only.** Revisit only after a stable (non-preview) release, and only if a custom reader and chunker can emit symbol and relationship records without a language model on the indexing path. Do not add the package. Its readers are document converters, its chunkers are header or token splits, and its enrichers call a model. That is not a replacement for symbol-aware indexing.
+3. **Symbols and relationships stay in `InMemoryVectorStore` for this host.** Three collections: `symbols`, `relationships` (no vector), `chunks` (vector). `sql_query` scans them. If a durable backend is added later, symbols and relationships are relational data and only chunks need a vector collection. That split is not this host.
+4. **In-memory is the STDIO store, not a stand-in for another database.** Tests against this store are correct. Do not swap in `CommunityToolkit.VectorData.InMemory` without a behavior comparison. String search here is lexical token overlap; the toolkit store embeds a string when a generator is configured.
+5. **Store limits are intentional until a task changes them.** `GetCollection` ignores a supplied collection definition. There is no store or collection embedding generator. Dynamic collections are not supported. String search stays lexical. Do not add auto-embedding to "complete" the store.
+6. **Published search score is cosine similarity. Higher is more similar.** Identical direction is 1. `semantic_search` `minimumSimilarity` keeps scores at or above the threshold. `sql_query` `__score` uses the same direction. Do not filter with `Score <= 1 - minimumSimilarity`.
 
-> **VectorData version pin:** `Microsoft.Extensions.VectorData.Abstractions` is pinned at `10.1.0` — the highest version compatible with `Microsoft.SemanticKernel.Connectors.SqliteVec 1.74.0-preview`. Newer `10.x` versions add members to `VectorSearchOptions<T>` that cause `MissingMethodException` in the SK connector. Bump only when the SK connector's minimum dependency moves past `10.1.0`.
+A future durable store, if one is ever added, would use `CommunityToolkit.VectorData.*` connectors (InMemory, SqliteVec, SqlServer, Qdrant, Azure AI Search, Cosmos). A few connectors still ship under `Microsoft.SemanticKernel.Connectors.*` or `Elastic.SemanticKernel.Connectors.*` and still implement the VectorData abstractions. Do not treat `Microsoft.SemanticKernel.Connectors.InMemory`, `Sqlite`, or `Postgres` as current names.
 
 ### Why the STDIO host owns embeddings and in-memory storage
 
@@ -298,19 +261,13 @@ Neither type is part of the `CodeMemory` library. The MCP composition root is th
 
 ## Storage Schema
 
-### Mcp (STDIO) path — InMemoryVectorStore
-
-Three collections in the vector store:
+Three collections in `InMemoryVectorStore`:
 
 | Collection | Record Type | Has Vector? | Key |
 |---|---|---|---|
 | `symbols` | `SymbolRecord` | No | GUID |
-| `chunks` | `ChunkRecord` | Yes (float32[1536], Cosine) | SHA256 hash |
+| `chunks` | `ChunkRecord` | Yes (float32[1536], cosine similarity) | SHA256 hash |
 | `relationships` | `RelationshipRecord` | No | `sourceId->targetId:type` composite |
-
-### AspNet (HTTP) path — HybridStorageService
-
-Symbols and relationships stored in relational tables via EF Core (`symbols` / `relationships` tables). Chunks stored in the VectorStore (same schema as Mcp path).
 
 ### SymbolRecord
 - Id (GUID), Name, Kind (Class/Method/Property/etc.), FilePath, LineStart/End, FullName, Modifiers, Documentation
@@ -352,24 +309,13 @@ Query methods on `IStorageService`:
 
 ---
 
-## Embedding Providers
+## Embedding
 
-Configurable via `Embedding:Provider` in `appsettings.json`. All backends implement `IEmbeddingGenerator<string, Embedding<float>>` and are swappable via DI:
+The only production generator is the STDIO host's n-gram default, behind one L2 wrapper.
 
-| Provider | Key | Description | Dependencies |
-|---|---|---|---|
-| N-gram (default) | `"ngram"` | Character n-gram hashing with random projection into 1536 dims. Deterministic, offline, no API keys. | `CodeMemory.Mcp.Embeddings` |
-| ONNX | `"onnx"` | BERT-based embedding via ONNX Runtime (`bge-micro-v2` model). Requires `download-models.ps1`. | `CodeMemory.AspNet.Extensions`, `Microsoft.ML.OnnxRuntime` |
-| Ollama | `"ollama"` | Ollama server embedding API (default model `all-minilm`). Requires Ollama server. | `CodeMemory.AspNet.Extensions`, `OllamaSharp` |
-
-### Embedding & Normalization Strategy
-
-- **Default**: `NgramEmbeddingGenerator` in `CodeMemory.Mcp.Embeddings` — character n-gram hashing (2-, 3-, 4-grams) with random projection into 1536 dimensions, L2-normalized. Works completely offline, no API keys, no model downloads.
-- **Optional**: Replace by registering any `IEmbeddingGenerator<string, Embedding<float>>` (OpenAI via SK connector, Ollama, etc.)
-- Vectors are L2-normalized after generation using `TensorPrimitives` before storage
-- Query vectors are also normalized before search for consistent cosine distance computation
-- Normalization is a safety net — works correctly whether or not the model returns unit vectors
-- Embeddings cached per indexing run (not recomputed unnecessarily)
+- **Default**: `NgramEmbeddingGenerator` in `CodeMemory.Mcp.Embeddings` — character n-gram hashing (2-, 3-, and 4-grams) into 1536 dimensions. Deterministic, offline, no API keys, and already L2-normalized.
+- **Owner**: the host registers that generator and exposes `IEmbeddingGenerator` as a normalizing wrapper. Indexing, semantic search, and SQL do not normalize again. A second pass on an already-unit vector is a no-op.
+- **Swap**: replace the inner generator at the composition root and keep the wrapper. Callers stay correct because they all see the same unit vector. Do not move generation into the vector store.
 
 ---
 
@@ -408,46 +354,9 @@ Configurable via `Embedding:Provider` in `appsettings.json`. All backends implem
 - Graceful degradation in non-git repos or when git is unavailable
 - Used by: `get_symbol_history`, `get_hotspots`
 
-## Multi-Repo Architecture (AspNet)
-
-Multi-repo support uses **`StorageServiceRouter` + `IRepoContextAccessor` (AsyncLocal) + per-repo MCP endpoints** — no keyed DI, no middleware, no `RequestServices` swap.
-
-Each repo gets its own MCP endpoint via `MapMcp("/api/mcp/{repoName}")`. The MCP SDK's `ConfigureSessionOptions` callback extracts the repo name from the URL path and sets `IRepoContextAccessor.CurrentRepoName`. All services remain non-keyed — they depend on `IStorageService` which delegates to the correct per-repo storage via `StorageServiceRouter`.
-
-### Data flow (multi-repo request)
-
-```
-HTTP POST /api/mcp/repo1
-  └─ MapMcp("/api/mcp/repo1") handler
-       └─ ConfigureSessionOptions callback
-            ├─ extracts "repo1" from URL path segments
-            └─ sets IRepoContextAccessor.CurrentRepoName = "repo1"
-                 └─ PerSessionExecutionContext preserves AsyncLocal for handler
-                      └─ tool resolves IStorageService → StorageServiceRouter
-                            └─ GetStorage() → registry.GetStorage("repo1")
-```
-
-### Key components
-
-| Component | Location | Purpose |
-|---|---|---|
-| `ServiceRegistry` / `IServiceRegistry` | `CodeMemory.AspNet/Configuration/` | Thread-safe `ConcurrentDictionary` of per-repo `IStorageService` instances |
-| `StorageServiceRouter` | `CodeMemory.AspNet/Configuration/` | Delegates all `IStorageService` methods via `GetStorage()` using ambient repo context |
-| `IRepoContextAccessor` / `RepoContextAccessor` | `CodeMemory.AspNet/Configuration/` | `AsyncLocal<string?>` — singleton-safe, flows with ExecutionContext |
-| `ConfigureSessionOptions` | `CodeMemory.AspNet/Program.cs` | MCP SDK callback extracting repo name from URL path |
-
-### Constraints
-
-- `IStorageService` is the **only** per-repo concern. All other services stay non-keyed singletons.
-- `Stateless = true` (Streamable HTTP) — no session affinity, each request self-contained.
-- `PerSessionExecutionContext = true` preserves `AsyncLocal` (and `IRepoContextAccessor`) across the handler chain.
-- If no repos are configured, no MCP endpoints are registered at all.
-
-Repository Portal UI details, onboarding workflow, and Metrics/Components pages are documented in [`src/CodeMemory.AspNet/README.md`](src/CodeMemory.AspNet/README.md).
-
 ## Current Constraints & Limitations
 
-- Indexing: full re-index on each startup (incremental planned); non-blocking in both hosts — `ping` reports `indexingCompleted` status. Mcp host supports file-watcher-based incremental reindexing post-startup.
+- Indexing: full re-index on each startup (incremental planned); non-blocking — `ping` reports `indexingCompleted`. The STDIO host then file-watches for incremental reindexing.
 - C#, TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++ for full symbol extraction and relationships; text and markdown files indexed as ChunkRecord with Language='Text' (no symbol extraction)
 - Embedding dimension is auto-detected from the registered `IEmbeddingGenerator` metadata (default 1536, provided by `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`)
 - Relationship extraction is syntax-only — overloaded method references may be imprecise
@@ -460,30 +369,10 @@ Repository Portal UI details, onboarding workflow, and Metrics/Components pages 
 
 - Batched embedding generation (all chunks at once)
 - Batched vector store writes
-- SIMD-accelerated normalization via `TensorPrimitives`
+- L2 normalization via `TensorPrimitives` in the host wrapper and the default generator
 - Dependency graph uses filtered queries per hop (not full collection scans)
 
 ## Metrics & Observability
-
-### OpenTelemetry Instrumentation (AspNet + ServiceDefaults)
-
-Both hosts use OpenTelemetry via `CodeMemory.ServiceDefaults`:
-
-```
-AddServiceDefaults()
-  ├─ ConfigureOpenTelemetry()
-  │    ├─ WithMetrics()
-  │    │    ├─ AddAspNetCoreInstrumentation()
-  │    │    ├─ AddHttpClientInstrumentation()
-  │    │    ├─ AddRuntimeInstrumentation()
-  │    │    ├─ AddMeter("CodeMemory")       ← custom instruments
-  │    │    └─ AddPrometheusExporter()      ← /metrics endpoint on port 8080
-  │    └─ WithTracing()
-  │         ├─ AddAspNetCoreInstrumentation()
-  │         └─ AddHttpClientInstrumentation()
-  └─ if OTEL_EXPORTER_OTLP_ENDPOINT set:
-       └─ UseOtlpExporter()                ← Aspire Dashboard
-```
 
 ### Custom Instruments
 
@@ -505,8 +394,5 @@ Defined on the `CodeMemory` meter (`src/CodeMemory/Diagnostics/CodeMemoryMetrics
 - Structured logging at every pipeline stage (indexing, search, embedding, graph, git)
 - Trace IDs propagated through pipeline
 - Indexing emits file counts, symbol counts, chunk counts, relationship counts, embedding stats
-- **Mcp host** uses `CodeMemoryFileLogger` (writes `Log.*.txt` to `.codememory/` folder) + `StdErrorLogger<T>` (stderr mirror, informational-only on stdout)
-- **AspNet host** uses standard `ILogger<T>` via ASP.NET Core logging infrastructure
-- Root route `GET /` returns storage provider (`storageProvider`), per-repo indexing completion (`indexingCompleted`), repo paths, and DB path (or `null` for in-memory)
-- Health check endpoints: `GET /health` (all checks), `GET /alive` (liveness)
+- The STDIO host uses `CodeMemoryFileLogger` (writes `Log.*.txt` to `.codememory/`) plus a stderr logger. Informational MCP traffic stays off stdout.
 

@@ -135,7 +135,7 @@ Ask before `dotnet test`. Build is allowed before each commit.
 
 ## GitHub issues log
 
-- [ ] (none yet) — follow-ups are logged here and opened only after the human confirms
+- [x] khurram-uworx/CodeMemory#156 — downstream: SQL Server still publishes distance; L2 owner is not in the library package AspNet will consume. Created while writing Task 1 docs, at the human's request.
 
 ## Grounding (filled at G1, before implementation)
 
