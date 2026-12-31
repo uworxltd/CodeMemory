@@ -72,11 +72,7 @@ CodeMemory (library — no ASP.NET dep)
   ├── Microsoft.CodeAnalysis.CSharp              (Roslyn parsing for C#)
   ├── TreeSitter.DotNet                          (Tree-sitter parsing for TS/JS/Java/Python/Go/Rust/C/C++)
   ├── SqlParserCS                                (SQL parsing for Mcp + AspNet query paths)
-  └── CodeMemory.Storage                         (vector store providers)
-        ├── Memori                               (InMemoryVectorStore, NgramEmbeddingGenerator)
-        ├── Microsoft.SemanticKernel.Connectors.SqliteVec  (SQLite IVectorStore)
-        ├── Microsoft.SemanticKernel.Connectors.PgVector   (PostgreSQL IVectorStore)
-        └── Microsoft.SemanticKernel.Connectors.SqlServer  (SQL Server IVectorStore)
+  └── Microsoft.Extensions.VectorData.Abstractions (VectorStore; STDIO in-memory store is in CodeMemory.Mcp)
 
 CodeMemory.AspNet.Extensions (optional embedding generators)
   ├── Microsoft.ML.OnnxRuntime                   (ONNX Runtime for BERT inference)
@@ -106,7 +102,7 @@ Rules:
 - `CodeMemory` is a pure library (`Microsoft.NET.Sdk`, `OutputType Library`) with zero ASP.NET dependency
 - `CodeMemory.AspNet` owns all ASP.NET hosting concerns: `Program.cs`, DI registration, MCP HTTP transport, `BackgroundService` lifecycle
 - `CodeMemory.Storage` holds all vector store providers (in-memory, SQLite, PostgreSQL, SQL Server); swappable via `Storage:Provider` config key
-- `IEmbeddingGenerator<string, Embedding<float>>` is provided by the `Memori` NuGet package (default n-gram) or `CodeMemory.AspNet.Extensions` (ONNX/Ollama) via DI — optional in `StorageService` constructor (accepts null, no chunk storage), but always registered in the default DI wiring
+- `IEmbeddingGenerator<string, Embedding<float>>` is provided by `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator` (STDIO default) or a host-registered replacement via DI — optional in `StorageService` constructor (accepts null, no chunk storage), but always registered in the default STDIO wiring
 - `IndexingEngine` (logic) lives in `CodeMemory.Services`; `IndexingHostedService` (BackgroundService wrapper) lives in `CodeMemory.AspNet.Services`
 - MCP tool types live in two places: `CodeMemory.Mcp` namespace (core tools) and `CodeMemory.AspNet.Tools` (AspNet-specific). Registration in `CodeMemory.AspNet.Program.cs` uses both `WithToolsFromAssembly(typeof(McpTools).Assembly)` and `WithToolsFromAssembly(typeof(AspNetSqlQueryTool).Assembly)`
 - `CodeMemory.Tests` references all three projects for integration testing
@@ -312,12 +308,12 @@ Configurable via `Storage:Provider` in appsettings.json:
 
 | Provider | Vector Store | Relational Store | Symbol/Relationship Query | Chunk Query |
 |---|---|---|---|---|
-| `"inmemory"` | `InMemoryVectorStore` (Memori) | None — all in vector store collections | LINQ over `InMemoryVectorStore` | LINQ over `InMemoryVectorStore` |
+| `"inmemory"` | `InMemoryVectorStore` (`CodeMemory.Mcp`) | None — all in vector store collections | LINQ over `InMemoryVectorStore` | LINQ over `InMemoryVectorStore` |
 | `"sqlite"` | `SqliteVectorStore` (SK) | EF Core SQLite (`CodeMemoryDbContext`) | SQL via EF Core (`AspNetSqlQueryTool`) | Vector store (`semantic_search`) |
 | `"pgvector"` | `PostgresVectorStore` (SK) | EF Core Npgsql | SQL via EF Core (`AspNetSqlQueryTool`) | Vector store (`semantic_search`) |
 | `"sqlserver"` | `SqlServerVectorStore` (SK) | EF Core SQL Server | SQL via EF Core (`AspNetSqlQueryTool`) | Vector store (`semantic_search`) |
 
-- **`"inmemory"`** (default) — `InMemoryVectorStore` from Memori. No persistence, data lost on restart. No external dependencies. Best for CI/testing/agent sessions.
+- **`"inmemory"`** (default) — `InMemoryVectorStore` in `CodeMemory.Mcp`. No persistence, data lost on restart. No external dependencies. Best for CI/testing/agent sessions.
 - **`"sqlite"`** — `SqliteVectorStore` via `Microsoft.SemanticKernel.Connectors.SqliteVec`. Persistent storage at `.codememory/sqlvec.db` per repo. Uses `HybridStorageService` — symbols/relationships in EF Core SQLite tables, chunks in vector store.
 - **`"pgvector"`** — `PostgresVectorStore` + EF Core PostgreSQL (Npgsql). Per-repo schema isolation. Requires PostgreSQL + pgvector extension.
 - **`"sqlserver"`** — `SqlServerVectorStore` + EF Core SQL Server. Per-repo schema isolation. Requires SQL Server.
@@ -326,14 +322,14 @@ Relational providers (`sqlite`/`pgvector`/`sqlserver`) use `HybridStorageService
 
 > **VectorData version pin:** `Microsoft.Extensions.VectorData.Abstractions` is pinned at `10.1.0` — the highest version compatible with `Microsoft.SemanticKernel.Connectors.SqliteVec 1.74.0-preview`. Newer `10.x` versions add members to `VectorSearchOptions<T>` that cause `MissingMethodException` in the SK connector. Bump only when the SK connector's minimum dependency moves past `10.1.0`.
 
-### Why Memori for Both Embeddings and In-Memory Storage
+### Why the STDIO host owns embeddings and in-memory storage
 
-Memori was chosen as the default for two reasons that together eliminate external dependencies for a smooth out-of-box experience:
+The STDIO host keeps both defaults in-repo so the library stays on the `VectorData` and `IEmbeddingGenerator` abstractions:
 
-1. **`NgramEmbeddingGenerator`** — character n-gram hashing with random projection. Works fully offline: no API keys, no model downloads, no network calls. Embeddings are deterministic and L2-normalized.
-2. **`InMemoryVectorStore`** — zero-configuration vector storage. No database setup, no native binaries, no connection strings. Data is ephemeral (lost on restart), which is fine for agent sessions and CI.
+1. **`NgramEmbeddingGenerator`** (`CodeMemory.Mcp.Embeddings`) — character n-gram hashing with random projection. Works fully offline: no API keys, no model downloads, no network calls. Embeddings are deterministic and L2-normalized.
+2. **`InMemoryVectorStore`** (`CodeMemory.Mcp.Storage`) — zero-configuration vector storage. No database setup, no native binaries, no connection strings. Data is ephemeral (lost on restart), which is fine for agent sessions and CI.
 
-Together, a single `Memori` NuGet dependency provides both the embedding pipeline and the default vector store — no external infrastructure needed to run CodeMemory.
+Neither type is part of the `CodeMemory` library. The MCP composition root is the only production registration.
 
 ## Storage Schema
 
@@ -397,13 +393,13 @@ Configurable via `Embedding:Provider` in `appsettings.json`. All backends implem
 
 | Provider | Key | Description | Dependencies |
 |---|---|---|---|
-| N-gram (default) | `"ngram"` | Character n-gram hashing with random projection into 1536 dims. Deterministic, offline, no API keys. | `Memori` NuGet |
+| N-gram (default) | `"ngram"` | Character n-gram hashing with random projection into 1536 dims. Deterministic, offline, no API keys. | `CodeMemory.Mcp.Embeddings` |
 | ONNX | `"onnx"` | BERT-based embedding via ONNX Runtime (`bge-micro-v2` model). Requires `download-models.ps1`. | `CodeMemory.AspNet.Extensions`, `Microsoft.ML.OnnxRuntime` |
 | Ollama | `"ollama"` | Ollama server embedding API (default model `all-minilm`). Requires Ollama server. | `CodeMemory.AspNet.Extensions`, `OllamaSharp` |
 
 ### Embedding & Normalization Strategy
 
-- **Default**: `NgramEmbeddingGenerator` from the `Memori` NuGet package — character n-gram hashing (2-, 3-, 4-grams) with random projection into 1536 dimensions, L2-normalized. Works completely offline, no API keys, no model downloads.
+- **Default**: `NgramEmbeddingGenerator` in `CodeMemory.Mcp.Embeddings` — character n-gram hashing (2-, 3-, 4-grams) with random projection into 1536 dimensions, L2-normalized. Works completely offline, no API keys, no model downloads.
 - **Optional**: Replace by registering any `IEmbeddingGenerator<string, Embedding<float>>` (OpenAI via SK connector, Ollama, etc.)
 - Vectors are L2-normalized after generation using `TensorPrimitives` before storage
 - Query vectors are also normalized before search for consistent cosine distance computation
@@ -488,7 +484,7 @@ Repository Portal UI details, onboarding workflow, and Metrics/Components pages 
 
 - Indexing: full re-index on each startup (incremental planned); non-blocking in both hosts — `ping` reports `indexingCompleted` status. Mcp host supports file-watcher-based incremental reindexing post-startup.
 - C#, TypeScript/TSX, JavaScript/JSX, Java, Python, Go, Rust, C/C++ for full symbol extraction and relationships; text and markdown files indexed as ChunkRecord with Language='Text' (no symbol extraction)
-- Embedding dimension is auto-detected from the registered `IEmbeddingGenerator` metadata (default 1536, provided by Memori's `NgramEmbeddingGenerator`)
+- Embedding dimension is auto-detected from the registered `IEmbeddingGenerator` metadata (default 1536, provided by `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`)
 - Relationship extraction is syntax-only — overloaded method references may be imprecise
 - Git analysis uses shell commands (acceptable per design, but slower than native library)
 - In-memory storage: all data lost on restart; intended for CI/agent sessions, not production persistence

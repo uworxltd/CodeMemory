@@ -58,7 +58,7 @@ resumes the session. Therefore:
 
 Do not reinvent infrastructure. Prefer existing .NET and ecosystem primitives over custom solutions.
 
-Forbidden: custom LLM clients, custom embedding pipelines (use `IEmbeddingGenerator` — reference implementations in Memori NuGet and `CodeMemory.AspNet.Extensions`), custom DI, custom vector DBs, custom chat orchestration.
+Forbidden: custom LLM clients, custom embedding pipelines (use `IEmbeddingGenerator` — the STDIO default is `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`), custom DI, custom vector DBs, custom chat orchestration.
 
 CodeMemory is NOT: an IDE, a chat assistant, a code generator, or a standalone AI agent runtime. It IS: a repository intelligence and memory substrate exposed via MCP.
 
@@ -67,7 +67,7 @@ CodeMemory is NOT: an IDE, a chat assistant, a code generator, or a standalone A
 ## Feature Development
 
 - **MCP-First** — Every feature MUST be exposed as a deterministic, composable MCP tool returning structured JSON. No freeform prompting or unstructured text blobs inside tool logic.
-- **Defaults** — `Microsoft.Extensions.AI`, `VectorData` abstractions, MCP exposure, Memori for embedding implementation
+- **Defaults** — `Microsoft.Extensions.AI`, `VectorData` abstractions, MCP exposure, in-repo n-gram embeddings in `CodeMemory.Mcp`
 - **Reuse** — Prefer .NET and ecosystem primitives over custom solutions; prefer composition over new frameworks
 - **Extensibility** — New features MUST extend the MCP tool surface, reuse existing abstractions, and not introduce parallel frameworks
 - **Document** — Record reasoning for non-standard decisions

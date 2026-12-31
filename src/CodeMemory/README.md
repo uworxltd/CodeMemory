@@ -42,13 +42,13 @@ services.AddSingleton<SqlQueryService>();
 services.AddSingleton<CollectionRegistry>();
 ```
 
-Storage is registered via factory methods (see `CodeMemory.Storage.ServiceCollectionExtensions` or `CreateInMemoryStorage` on `IServiceProvider`). For the ASP.NET multi-repo host, storage is registered at runtime via `IServiceRegistry.Register(name, storage)` and routed through `StorageServiceRouter`.
+STDIO registers storage via `CodeMemory.Mcp.Extensions` (`AddCodeMemoryInMemoryStorage` / `CreateInMemoryStorage`). The library only sees `VectorStore` and `IEmbeddingGenerator<string, Embedding<float>>`.
 
 ## Key Dependencies
 
 | Package | Role |
 |---|---|
-| **Memori** | `NgramEmbeddingGenerator` for offline embeddings + `InMemoryVectorStore` — no API keys, no model downloads |
+| **CodeMemory.Mcp** | Default `NgramEmbeddingGenerator` and `InMemoryVectorStore` — no API keys, no model downloads |
 | **SqlParserCS** | SQL parsing (SELECT, WHERE, ORDER BY, GROUP BY, HAVING, CTEs, aggregates) |
 | **Microsoft.Extensions.AI.Abstractions** | `IEmbeddingGenerator`, `IChatClient` abstractions |
 | **Microsoft.Extensions.VectorData.Abstractions** | Vector store abstractions |
