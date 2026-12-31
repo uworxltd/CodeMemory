@@ -24,33 +24,15 @@ CodeMemory/
 │   │   │   ├── Git/              # GitHistoryService
 │   │   │   ├── Graph/            # DependencyGraphService
 │   │   │   └── Query/            # SymbolQueryService, RelationshipQueryService, SemanticSearchService
-│   │   └── Storage/              # IStorageService interface + storage model types
-│   │       ├── Models/           # SymbolRecord, ChunkRecord, RelationshipRecord, ScoredChunk
-│   │       └── Services/         # IStorageService interface
-│   ├── CodeMemory.Storage/       # SQLite + In-memory vector store providers
-│   ├── CodeMemory.Mcp/           # Standalone stdio MCP server
-│   │   └── SqlQuery/             # SQL query: SqlParserCS → LINQ over InMemoryVectorStore
-│   │       ├── SqlQueryService.cs
-│   │       ├── SqlExpressionBuilder.cs
-│   │       ├── CollectionRegistry.cs
-│   │       └── TableSchemaProvider.cs
-│   ├── CodeMemory.AspNet/        # ASP.NET Core host + BackgroundService
-│   │   ├── Configuration/        # ServiceRegistry, StorageServiceRouter, RepoContextAccessor, StorageBootstrapper
-│   │   ├── Registry/             # RepoRegistryDbContext, RepoRegistryService, RepoRegistryOptions
-│   │   ├── Services/             # IndexingHostedService, MetricsService, CloneIndexService, RebuildIndexHostedService
-│   │   ├── Storage/              # HybridStorageService, CodeMemoryDbContext, EF Core models + mappings
-│   │   │   └── PgVector/         # PgVectorCollection, PgVectorStore, PgVectorOptions
-│   │   ├── Tools/                # AspNetSqlQueryTool (relational SQL via EF Core)
-│   │   ├── Pages/                # Razor Pages UI (enterprise portal: repo management, components, metrics)
-│   │   ├── Program.cs            # Host entry point, DI, MCP + HTTP setup
-│   │   └── appsettings.json
-│   ├── CodeMemory.AspNet.Extensions/  # Optional embedding generators (ONNX, Ollama)
-│   │   ├── BertOnnxEmbeddingGenerator.cs
-│   │   ├── BertTokenizer.cs
-│   │   ├── OnnxModelDownloader.cs
-│   │   └── ServiceCollectionExtensions.cs
-│   ├── CodeMemory.AppHost/       # .NET Aspire orchestration host
-│   ├── CodeMemory.ServiceDefaults/  # Shared OpenTelemetry, health checks, service discovery
+│   │   └── Storage/              # IStorageService, StorageService, record types
+│   └── CodeMemory.Mcp/           # STDIO MCP host (the only host in this repo)
+│       ├── Embeddings/           # NgramEmbeddingGenerator
+│       ├── Extensions/           # in-memory storage wiring
+│       ├── SqlQuery/             # SQL query: SqlParserCS → LINQ over the in-memory store
+│       └── Storage/              # InMemoryVectorStore
+├── tests/
+│   ├── CodeMemory.Tests/         # NUnit; references the library and the MCP host
+│   └── CodeMemory.Probes/        # manual console probes, not part of dotnet test
 ├── packages/
 │   └── code-memory/              # @uworx/code-memory npm package
 │       ├── bin/code-memory.js    # self-contained .NET binary downloader + launch
@@ -74,40 +56,23 @@ CodeMemory (library — no ASP.NET dep)
   ├── SqlParserCS                                (SQL parsing for Mcp + AspNet query paths)
   └── Microsoft.Extensions.VectorData.Abstractions (VectorStore; STDIO in-memory store is in CodeMemory.Mcp)
 
-CodeMemory.AspNet.Extensions (optional embedding generators)
-  ├── Microsoft.ML.OnnxRuntime                   (ONNX Runtime for BERT inference)
-  ├── OllamaSharp                                (Ollama API client)
-  └── Microsoft.Extensions.AI.Abstractions       (IEmbeddingGenerator)
-
-CodeMemory.ServiceDefaults (shared Aspire infrastructure)
-  └── OpenTelemetry.Extensions.Hosting           (Prometheus + OTLP exporters)
-
-CodeMemory.AspNet (ASP.NET host)
+CodeMemory.Mcp (stdio MCP host — the only host in this repo)
   ├── CodeMemory                                 (core library)
-  ├── CodeMemory.Storage                         (vector store providers)
-  ├── CodeMemory.AspNet.Extensions               (optional embedding generators)
-  ├── CodeMemory.ServiceDefaults                 (OpenTelemetry, health checks)
-  ├── CodeMemory.AppHost                         (Aspire orchestration)
-  ├── ModelContextProtocol.AspNetCore            (MCP Streamable HTTP transport)
-  ├── Microsoft.EntityFrameworkCore              (relational storage for symbols/relationships)
-  └── Microsoft.Extensions.AI.Abstractions       (embedding generator DI)
-
-CodeMemory.Mcp (stdio MCP host)
-  ├── CodeMemory                                 (core library)
-  ├── CodeMemory.Storage                         (vector store providers — InMemoryVectorStore only)
-  └── CodeMemory.ServiceDefaults                 (OpenTelemetry, health checks)
+  ├── Microsoft.Extensions.AI.Abstractions       (registers IEmbeddingGenerator)
+  ├── Microsoft.Extensions.VectorData.Abstractions
+  └── System.Numerics.Tensors                    (cosine similarity, n-gram normalization)
 ```
 
 Rules:
-- `CodeMemory` is a pure library (`Microsoft.NET.Sdk`, `OutputType Library`) with zero ASP.NET dependency
-- `CodeMemory.AspNet` owns all ASP.NET hosting concerns: `Program.cs`, DI registration, MCP HTTP transport, `BackgroundService` lifecycle
-- `CodeMemory.Storage` holds all vector store providers (in-memory, SQLite, PostgreSQL, SQL Server); swappable via `Storage:Provider` config key
-- `IEmbeddingGenerator<string, Embedding<float>>` is provided by `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator` (STDIO default) or a host-registered replacement via DI — optional in `StorageService` constructor (accepts null, no chunk storage), but always registered in the default STDIO wiring
-- `IndexingEngine` (logic) lives in `CodeMemory.Services`; `IndexingHostedService` (BackgroundService wrapper) lives in `CodeMemory.AspNet.Services`
-- MCP tool types live in two places: `CodeMemory.Mcp` namespace (core tools) and `CodeMemory.AspNet.Tools` (AspNet-specific). Registration in `CodeMemory.AspNet.Program.cs` uses both `WithToolsFromAssembly(typeof(McpTools).Assembly)` and `WithToolsFromAssembly(typeof(AspNetSqlQueryTool).Assembly)`
-- `CodeMemory.Tests` references all three projects for integration testing
+- `CodeMemory` is a pure library (`Microsoft.NET.Sdk`, `OutputType Library`) with zero ASP.NET dependency. It does not construct a vector store or an embedding generator.
+- `CodeMemory.Mcp` is the only host in this repository. It owns the in-memory `VectorStore`, the default n-gram generator, STDIO transport, and `sql_query`.
+- `IEmbeddingGenerator<string, Embedding<float>>` is optional on `StorageService` (null means no chunk embeddings). The STDIO host always registers `CodeMemory.Mcp.Embeddings.NgramEmbeddingGenerator`.
+- There is no `CodeMemory.AspNet`, `CodeMemory.Storage`, `CodeMemory.AspNet.Extensions`, `CodeMemory.AppHost`, or `CodeMemory.ServiceDefaults` project in this repository. Later sections that name them describe a host that is not here. Do not create those projects from this document.
+- `CodeMemory.Tests` references `CodeMemory` and `CodeMemory.Mcp`.
 
 ---
+
+> Later sections that name `CodeMemory.AspNet`, `CodeMemory.Storage`, `CodeMemory.AspNet.Extensions`, `CodeMemory.AppHost`, or `CodeMemory.ServiceDefaults` describe a host that is not in this repository.
 
 ## Data Flow
 
