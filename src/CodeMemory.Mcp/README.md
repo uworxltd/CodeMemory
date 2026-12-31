@@ -2,27 +2,29 @@
 
 MCP server adapter for [CodeMemory](https://github.com/uworxltd/CodeMemory) — exposes repository intelligence as Model Context Protocol tools over STDIO transport for AI coding agents.
 
-## Installation (recommended)
+One process indexes one repository. There is no multi-repo host.
+
+## Installation
 
 Via NPM (no .NET runtime required):
 
 ```bash
-npx -y @uworx/code-memory --help
+npx -y @uworx/code-memory@latest --help
 ```
 
-The NPM package is a lightweight downloader. On first use it fetches a self-contained .NET binary for your platform.
+The NPM package is a lightweight downloader. On first use it fetches a self-contained .NET binary for your platform. A cold MCP start keeps the handshake responsive while that download runs. Restart the client session once `ping` reports the download is ready. CLI flags (`--help`, `--init`, `--version`) download and then spawn in the same process.
 
 ## Usage
 
 ```bash
 # Default — index current directory and serve MCP tools
-npx -y @uworx/code-memory
+npx -y @uworx/code-memory@latest
 
 # Target a specific repository
-npx -y @uworx/code-memory --repo C:\Projects\MyApp
+npx -y @uworx/code-memory@latest --repo C:\Projects\MyApp
 
 # Debug mode — index synchronously with verbose logging (no MCP server)
-npx -y @uworx/code-memory --repo ./my-project --debug
+npx -y @uworx/code-memory@latest --repo ./my-project --debug
 
 # All flags:
 #   --repo, -r <path>    Repository root path (default: current directory)
@@ -32,12 +34,7 @@ npx -y @uworx/code-memory --repo ./my-project --debug
 #   --help, -h           Show this help
 ```
 
-## Global dotnet tool (alternative)
-
-```bash
-dotnet tool install -g CodeMemory.Mcp --prerelease
-code-memory
-```
+Indexing is non-blocking. Poll `ping` until `indexingCompleted` is true before calling other tools. `fileWatcherActive` becomes true after the first index finishes and the watcher starts.
 
 ## MCP Tools
 
@@ -56,6 +53,15 @@ code-memory
 | `find_related_code` | Find related symbols by relation type |
 | `get_repository_root` | Active repository root path |
 | `rescan_repository` | Trigger full re-index. Optional `excludePatterns` — gitignore-style, comma-separated, one-shot |
+| `init_repository` | Create `.codememory.json` with defaults and add it to `.gitignore` |
+
+SQL grammar, `SimpleName`, and query examples live in [GETTING-STARTED.md](../../GETTING-STARTED.md).
+
+## Resources and prompts
+
+Resources: `codememory://schema/tables`, `codememory://schema/SymbolRecord`, `codememory://schema/ChunkRecord`, `codememory://schema/RelationshipRecord`, `codememory://architecture/overview`, `codememory://hotspots`.
+
+Prompts: `discover-schema`, `architecture-overview`, `analyze-symbol`, `impact-review`, `find-related-code`.
 
 ## MCP Client Registration
 
@@ -66,7 +72,7 @@ code-memory
   "mcpServers": {
     "code-memory": {
       "command": "npx",
-      "args": ["-y", "@uworx/code-memory"]
+      "args": ["-y", "@uworx/code-memory@latest"]
     }
   }
 }
