@@ -17,7 +17,8 @@ public sealed record InitResult(
 
 /// <summary>
 /// Service that initializes a repository for CodeMemory indexing by creating a default
-/// <c>.codememory.json</c> config file and adding it to <c>.gitignore</c>.
+/// <c>.codememory.json</c> and appending any missing <c>.gitignore</c> lines for that file
+/// and for common dependency and build directories.
 /// </summary>
 public sealed class CodeMemoryInitService(ILogger<CodeMemoryInitService>? logger = null)
 {
@@ -29,9 +30,20 @@ public sealed class CodeMemoryInitService(ILogger<CodeMemoryInitService>? logger
         }
         """;
 
+    static readonly (string Pattern, string Probe)[] DefaultIgnores =
+    [
+        ("node_modules/", "web/node_modules"),
+        ("[Bb]in/", "src/App/bin"),
+        ("[Oo]bj/", "src/App/obj"),
+        ("dist/", "web/dist"),
+        ("target/", "crate/target"),
+        ("__pycache__/", "pkg/__pycache__"),
+    ];
+
     /// <summary>
-    /// Creates or validates <c>.codememory.json</c> and ensures it is listed in <c>.gitignore</c>
-    /// for the specified repository root.
+    /// Creates or validates <c>.codememory.json</c> and appends any missing <c>.gitignore</c>
+    /// lines for that file and for dependency and build directories whose nested probe is not
+    /// already covered. Already-tracked paths are left tracked.
     /// </summary>
     /// <param name="repoRoot">Absolute path to the repository root directory.</param>
     /// <returns>An <see cref="InitResult"/> describing the outcome.</returns>
@@ -63,52 +75,71 @@ public sealed class CodeMemoryInitService(ILogger<CodeMemoryInitService>? logger
         }
 
         var gitIgnorePath = Path.Combine(repoRoot, ".gitignore");
-        if (File.Exists(gitIgnorePath))
+        var gitIgnoreExists = File.Exists(gitIgnorePath);
+        var parser = gitIgnoreExists ? GitIgnoreParser.Load(gitIgnorePath) : null;
+        var includeConfig = parser?.IsIgnored(".codememory.json") != true;
+        var missingDefaults = missingDefaultPatterns(parser);
+
+        if (includeConfig || missingDefaults.Count > 0)
         {
-            var parser = GitIgnoreParser.Load(gitIgnorePath);
-            if (parser.IsIgnored(".codememory.json"))
+            try
             {
-                logger?.LogInformation(".codememory.json already covered by .gitignore, skipping update");
+                var block = buildGitIgnoreAddition(includeConfig, missingDefaults);
+                if (gitIgnoreExists)
+                    File.AppendAllText(gitIgnorePath, Environment.NewLine + block);
+                else
+                    File.WriteAllText(gitIgnorePath, block);
+
+                gitIgnoreUpdated = true;
+                logger?.LogInformation("Updated .gitignore at {Path}", gitIgnorePath);
             }
-            else
+            catch (Exception ex)
             {
-                try
-                {
-                    File.AppendAllText(gitIgnorePath, $"{Environment.NewLine}# CodeMemory repository config{Environment.NewLine}.codememory.json{Environment.NewLine}");
-                    gitIgnoreUpdated = true;
-                    logger?.LogInformation("Appended .codememory.json to .gitignore at {Path}", gitIgnorePath);
-                }
-                catch (Exception ex)
-                {
-                    logger?.LogError(ex, "Failed to update .gitignore at {Path}", gitIgnorePath);
-                    return new InitResult("partial", repoRoot, configPath, configCreated, false,
-                        $"Created .codememory.json but failed to update .gitignore: {ex.Message}");
-                }
+                logger?.LogError(ex, "Failed to update .gitignore at {Path}", gitIgnorePath);
+                return new InitResult("partial", repoRoot, configPath, configCreated, false,
+                    gitIgnoreExists
+                        ? $"Created .codememory.json but failed to update .gitignore: {ex.Message}"
+                        : $"Created .codememory.json but failed to create .gitignore: {ex.Message}");
             }
         }
         else
         {
-            try
-            {
-                File.WriteAllText(gitIgnorePath, $"# CodeMemory repository config{Environment.NewLine}.codememory.json{Environment.NewLine}");
-                gitIgnoreUpdated = true;
-                logger?.LogInformation("Created .gitignore at {Path} with .codememory.json entry", gitIgnorePath);
-            }
-            catch (Exception ex)
-            {
-                logger?.LogError(ex, "Failed to create .gitignore at {Path}", gitIgnorePath);
-                return new InitResult("partial", repoRoot, configPath, configCreated, false,
-                    $"Created .codememory.json but failed to create .gitignore: {ex.Message}");
-            }
+            logger?.LogInformation(".gitignore already covers .codememory.json and the default ignores, skipping update");
         }
 
         return new InitResult("ok", repoRoot, configPath, configCreated, gitIgnoreUpdated,
             configCreated
                 ? gitIgnoreUpdated
-                    ? "Created .codememory.json with default settings and added to .gitignore"
-                    : "Created .codememory.json with default settings (already in .gitignore)"
+                    ? "Created .codememory.json with default settings and updated .gitignore"
+                    : "Created .codememory.json with default settings (.gitignore already covers it and the default ignores)"
                 : gitIgnoreUpdated
-                    ? ".codememory.json already exists; added .codememory.json to .gitignore"
-                    : ".codememory.json already exists and is already in .gitignore — nothing to do");
+                    ? ".codememory.json already exists; updated .gitignore"
+                    : ".codememory.json already exists and .gitignore already covers it and the default ignores — nothing to do");
+    }
+
+    static List<string> missingDefaultPatterns(GitIgnoreParser? parser)
+    {
+        var missing = new List<string>();
+        foreach (var (pattern, probe) in DefaultIgnores)
+        {
+            var outcome = parser?.TryGetOutcome(probe, isDir: true);
+            if (outcome is false)
+                continue; // last match is an explicit keep; appending would re-ignore it
+            if (outcome is null)
+                missing.Add(pattern);
+        }
+
+        return missing;
+    }
+
+    static string buildGitIgnoreAddition(bool includeConfig, IReadOnlyList<string> defaults)
+    {
+        var parts = new List<string>();
+        if (includeConfig)
+            parts.Add($"# CodeMemory repository config{Environment.NewLine}.codememory.json");
+        if (defaults.Count > 0)
+            parts.Add("# CodeMemory defaults" + Environment.NewLine + string.Join(Environment.NewLine, defaults));
+
+        return string.Join(Environment.NewLine + Environment.NewLine, parts) + Environment.NewLine;
     }
 }

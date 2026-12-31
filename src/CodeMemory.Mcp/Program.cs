@@ -37,10 +37,14 @@ if (help)
 
             Usage:
               --repo, -r <path>    Repository root path (default: current directory)
-              --init, -i           Create .codememory.json with default settings and add to .gitignore
+              --init, -i           Create .codememory.json and append any missing .gitignore lines
               --debug              Index synchronously with verbose logging (no MCP server)
               --version            Show version
               --help, -h           Show this help
+
+            Init appends only patterns whose nested directory is not already covered:
+              node_modules/  [Bb]in/  [Oo]bj/  dist/  target/  __pycache__/
+            Already-tracked files are left tracked.
 
             Examples:
               code-memory

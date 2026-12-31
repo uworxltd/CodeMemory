@@ -5,11 +5,42 @@ namespace CodeMemory.Tests.Mcp;
 
 public sealed class CodeMemoryInitServiceTests
 {
+    static readonly string[] AllDefaults =
+    [
+        "node_modules/",
+        "[Bb]in/",
+        "[Oo]bj/",
+        "dist/",
+        "target/",
+        "__pycache__/",
+    ];
+
     static string createTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "CodeMemoryInitTests", Guid.NewGuid().ToString());
         Directory.CreateDirectory(dir);
         return dir;
+    }
+
+    static string gitIgnorePath(string repoRoot) => Path.Combine(repoRoot, ".gitignore");
+
+    static string[] linesOf(string repoRoot) => File.ReadAllLines(gitIgnorePath(repoRoot));
+
+    static string[] defaultsBlock(string repoRoot)
+    {
+        var lines = linesOf(repoRoot);
+        var start = Array.IndexOf(lines, "# CodeMemory defaults");
+        Assert.That(start, Is.GreaterThanOrEqualTo(0));
+
+        var block = new List<string>();
+        for (var i = start + 1; i < lines.Length; i++)
+        {
+            if (lines[i].Length == 0 || lines[i].StartsWith("#", StringComparison.Ordinal))
+                break;
+            block.Add(lines[i]);
+        }
+
+        return [.. block];
     }
 
     [Test]
@@ -24,10 +55,10 @@ public sealed class CodeMemoryInitServiceTests
         Assert.That(result.ConfigCreated, Is.True);
         Assert.That(result.GitIgnoreUpdated, Is.True);
         Assert.That(File.Exists(Path.Combine(repoRoot, ".codememory.json")), Is.True);
-        Assert.That(File.Exists(Path.Combine(repoRoot, ".gitignore")), Is.True);
-
-        var gitIgnore = File.ReadAllText(Path.Combine(repoRoot, ".gitignore"));
-        Assert.That(gitIgnore, Does.Contain(".codememory.json"));
+        Assert.That(File.Exists(gitIgnorePath(repoRoot)), Is.True);
+        Assert.That(File.ReadAllText(gitIgnorePath(repoRoot)).Replace("\r\n", "\n"), Is.EqualTo(
+            "# CodeMemory repository config\n.codememory.json\n\n# CodeMemory defaults\nnode_modules/\n[Bb]in/\n[Oo]bj/\ndist/\ntarget/\n__pycache__/\n"));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
     }
 
     [Test]
@@ -44,28 +75,38 @@ public sealed class CodeMemoryInitServiceTests
         Assert.That(result.Status, Is.EqualTo("ok"));
         Assert.That(result.ConfigCreated, Is.False);
         Assert.That(result.ConfigPath, Is.EqualTo(configPath));
+        Assert.That(result.GitIgnoreUpdated, Is.True);
+        Assert.That(result.Message, Does.Not.Contain("nothing to do"));
+        Assert.That(result.Message, Does.Not.Contain("added .codememory.json to .gitignore"));
         Assert.That(File.ReadAllText(configPath), Is.EqualTo(originalContent));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
     }
 
     [Test]
-    public void Run_ExistingGitIgnoreWithCoverage_SkipsUpdate()
+    public void Run_ConfigLineAlreadyPresent_AppendsMissingDefaults()
     {
         var repoRoot = createTempDir();
-        File.WriteAllText(Path.Combine(repoRoot, ".gitignore"), ".codememory.json");
+        File.WriteAllText(gitIgnorePath(repoRoot), ".codememory.json");
 
         var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
         var result = service.Run(repoRoot);
 
         Assert.That(result.Status, Is.EqualTo("ok"));
         Assert.That(result.ConfigCreated, Is.True);
-        Assert.That(result.GitIgnoreUpdated, Is.False);
+        Assert.That(result.GitIgnoreUpdated, Is.True);
+        Assert.That(result.Message, Does.Not.Contain("nothing to do"));
+
+        var lines = linesOf(repoRoot);
+        Assert.That(lines.Count(line => line == ".codememory.json"), Is.EqualTo(1));
+        Assert.That(lines[0], Is.EqualTo(".codememory.json"));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
     }
 
     [Test]
-    public void Run_ExistingGitIgnoreWithoutCoverage_AppendsEntry()
+    public void Run_NestedBinAndObjAlreadyIgnored_AppendsOnlyUncoveredDefaults()
     {
         var repoRoot = createTempDir();
-        File.WriteAllText(Path.Combine(repoRoot, ".gitignore"), "bin/\nobj/");
+        File.WriteAllText(gitIgnorePath(repoRoot), "bin/\nobj/");
 
         var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
         var result = service.Run(repoRoot);
@@ -74,8 +115,52 @@ public sealed class CodeMemoryInitServiceTests
         Assert.That(result.ConfigCreated, Is.True);
         Assert.That(result.GitIgnoreUpdated, Is.True);
 
-        var gitIgnore = File.ReadAllText(Path.Combine(repoRoot, ".gitignore"));
-        Assert.That(gitIgnore, Does.Contain(".codememory.json"));
+        var lines = linesOf(repoRoot);
+        Assert.That(lines.Count(line => line == "bin/"), Is.EqualTo(1));
+        Assert.That(lines.Count(line => line == "obj/"), Is.EqualTo(1));
+        Assert.That(lines, Does.Not.Contain("[Bb]in/"));
+        Assert.That(lines, Does.Not.Contain("[Oo]bj/"));
+        Assert.That(lines, Does.Contain(".codememory.json"));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(new[] { "node_modules/", "dist/", "target/", "__pycache__/" }));
+    }
+
+    [Test]
+    public void Run_AnchoredRootBinAndObj_StillAppendsUnanchoredDefaults()
+    {
+        var repoRoot = createTempDir();
+        File.WriteAllText(gitIgnorePath(repoRoot), "/bin/\n/obj/");
+
+        var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
+        var result = service.Run(repoRoot);
+
+        Assert.That(result.Status, Is.EqualTo("ok"));
+        Assert.That(result.GitIgnoreUpdated, Is.True);
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
+    }
+
+    [Test]
+    public void Run_ExplicitUnignore_DoesNotAppendOverridingPattern()
+    {
+        var repoRoot = createTempDir();
+        File.WriteAllText(gitIgnorePath(repoRoot), "[Bb]in/\n![Bb]in/");
+
+        var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
+        var result = service.Run(repoRoot);
+
+        Assert.That(result.Status, Is.EqualTo("ok"));
+        Assert.That(result.GitIgnoreUpdated, Is.True);
+
+        var lines = linesOf(repoRoot);
+        Assert.That(lines.Count(line => line == "[Bb]in/"), Is.EqualTo(1));
+        Assert.That(lines.Count(line => line == "![Bb]in/"), Is.EqualTo(1));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(new[]
+        {
+            "node_modules/",
+            "[Oo]bj/",
+            "dist/",
+            "target/",
+            "__pycache__/",
+        }));
     }
 
     [Test]
@@ -97,7 +182,9 @@ public sealed class CodeMemoryInitServiceTests
     {
         var repoRoot = createTempDir();
         File.WriteAllText(Path.Combine(repoRoot, ".codememory.json"), "{}");
-        File.WriteAllText(Path.Combine(repoRoot, ".gitignore"), ".codememory.json");
+        var gitIgnore = gitIgnorePath(repoRoot);
+        File.WriteAllText(gitIgnore, ".codememory.json\nnode_modules/\nbin/\nobj/\ndist/\ntarget/\n__pycache__/\n");
+        var before = File.ReadAllText(gitIgnore);
 
         var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
         var result = service.Run(repoRoot);
@@ -106,6 +193,7 @@ public sealed class CodeMemoryInitServiceTests
         Assert.That(result.ConfigCreated, Is.False);
         Assert.That(result.GitIgnoreUpdated, Is.False);
         Assert.That(result.Message, Does.Contain("nothing to do"));
+        Assert.That(File.ReadAllText(gitIgnore), Is.EqualTo(before));
     }
 
     [Test]
@@ -118,19 +206,22 @@ public sealed class CodeMemoryInitServiceTests
 
         Assert.That(result.Status, Is.EqualTo("ok"));
         Assert.That(result.GitIgnoreUpdated, Is.True);
-        Assert.That(File.Exists(Path.Combine(repoRoot, ".gitignore")), Is.True);
+        Assert.That(File.Exists(gitIgnorePath(repoRoot)), Is.True);
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
     }
 
     [Test]
     public void Run_WildcardPatternInGitIgnore_DetectsCoverage()
     {
         var repoRoot = createTempDir();
-        File.WriteAllText(Path.Combine(repoRoot, ".gitignore"), "*.json");
+        File.WriteAllText(gitIgnorePath(repoRoot), "*.json");
 
         var service = new CodeMemoryInitService(NullLogger<CodeMemoryInitService>.Instance);
         var result = service.Run(repoRoot);
 
-        Assert.That(result.GitIgnoreUpdated, Is.False);
+        Assert.That(result.GitIgnoreUpdated, Is.True);
+        Assert.That(linesOf(repoRoot).Count(line => line == ".codememory.json"), Is.EqualTo(0));
+        Assert.That(defaultsBlock(repoRoot), Is.EqualTo(AllDefaults));
     }
 
     [Test]

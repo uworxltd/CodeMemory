@@ -6,7 +6,7 @@ namespace CodeMemory.Mcp.Tools;
 
 /// <summary>
 /// MCP tool that initializes a repository for CodeMemory indexing by creating
-/// <c>.codememory.json</c> and adding it to <c>.gitignore</c>.
+/// <c>.codememory.json</c> and appending any missing <c>.gitignore</c> lines.
 /// </summary>
 [McpServerToolType]
 public sealed class InitTool
@@ -23,12 +23,14 @@ public sealed class InitTool
     }
 
     /// <summary>
-    /// Creates <c>.codememory.json</c> with all default settings and adds it to <c>.gitignore</c>.
-    /// Use this as the first step when setting up a new repository for CodeMemory indexing.
+    /// Creates <c>.codememory.json</c> with default settings and appends any missing
+    /// <c>.gitignore</c> lines (<c>node_modules/</c>, <c>[Bb]in/</c>, <c>[Oo]bj/</c>,
+    /// <c>dist/</c>, <c>target/</c>, <c>__pycache__/</c>). Only uncovered patterns are
+    /// added. Already-tracked files stay tracked.
     /// </summary>
     /// <param name="repoRoot">Repository root path (defaults to the currently indexed repo).</param>
     /// <param name="ct">Cancellation token.</param>
-    [McpServerTool, Description("Creates .codememory.json with all default settings and adds it to .gitignore. Use this as the first step when setting up a new repository for CodeMemory indexing.")]
+    [McpServerTool, Description("Creates .codememory.json with default settings and appends any missing .gitignore lines (node_modules/, [Bb]in/, [Oo]bj/, dist/, target/, __pycache__/). Only uncovered patterns are added. Already-tracked files stay tracked.")]
     public InitResult InitRepository(
         [Description("Repository root path (defaults to the currently indexed repo)")] string? repoRoot = null,
         CancellationToken ct = default)
