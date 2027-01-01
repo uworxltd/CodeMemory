@@ -226,21 +226,18 @@ internal static class VectorStoreFloatVsBFloat16Probe
     {
         Console.WriteLine($"--- {label} (T={typeof(T).Name}, sizeof={Unsafe.SizeOf<T>()} bytes/element) ---");
 
-        var store = CreateStore<T>();
-        var collection = store.GetCollection<string, ChunkRecord>("chunks");
-
         // Upsert
         var upsertSamples = new List<double>();
         var upsertAlloc = new List<long>();
         for (var i = 0; i < WarmupIterations + MeasuredIterations; i++)
         {
             // fresh collection per measured upsert run to measure insert path honestly
-            store = CreateStore<T>();
-            collection = store.GetCollection<string, ChunkRecord>("chunks");
+            using var upsertStore = CreateStore<T>();
+            var upsertCollection = upsertStore.GetCollection<string, ChunkRecord>("chunks");
             ForceGc();
             var allocBefore = GC.GetAllocatedBytesForCurrentThread();
             var sw = Stopwatch.StartNew();
-            UpsertAll(collection, corpus);
+            UpsertAll(upsertCollection, corpus);
             sw.Stop();
             var allocAfter = GC.GetAllocatedBytesForCurrentThread();
             if (i >= WarmupIterations)
@@ -250,7 +247,10 @@ internal static class VectorStoreFloatVsBFloat16Probe
             }
         }
 
-        // Use the last upserted store for search/get/memory measurements.
+        // Fresh store for search/get/memory measurements.
+        using var store = CreateStore<T>();
+        var collection = store.GetCollection<string, ChunkRecord>("chunks");
+        UpsertAll(collection, corpus);
         var stats = GetBufferStats(store, "chunks");
         var packedBytes = (long)stats.LiveSlots * stats.Dimension * Unsafe.SizeOf<T>();
         var bufferBytes = (long)stats.BufferLength * Unsafe.SizeOf<T>();
