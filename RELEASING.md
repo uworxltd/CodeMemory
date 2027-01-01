@@ -32,7 +32,6 @@ Review these files (they live at the repo root and publish with the repo):
 - `README.md` — capabilities, feature highlights, quick start
 - `ARCHITECTURE.md` — system architecture, data flow, layering
 - `GETTING-STARTED.md` — install, configure, query a repo
-- `CONTAINER-README.md` — container / Docker Compose deployment
 
 Reflect user-facing changes only where they make sense against the existing structure — no filler, and each piece of info belongs in exactly one of these files, not repeated.
 

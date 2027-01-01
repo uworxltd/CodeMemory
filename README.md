@@ -6,6 +6,8 @@
 CodeMemory transforms repositories into queryable intelligence - extracting symbols, relationships, and semantic understanding - and exposing it through MCP tools designed for AI coding agents.
 
 What's new in 0.8.x:
+- **Lower-memory embeddings** - the STDIO host stores embeddings as `BFloat16` and widens on search, reducing embedding-buffer memory with the same ranking behavior (#7, #18)
+- **Safer `init_repository` defaults** - `init` appends missing build-ignore lines only when not already decided (including nested `.gitignore` files) and never overrides an explicit un-ignore (#14, #19)
 - **Simple symbol-name lookups** - symbols expose `SimpleName` (bare identifier) in the symbol model, extractors, and `sql_query` (including `DESCRIBE`), so agents can filter by short name (e.g. `SimpleName = 'ValidateOrder'`) without matching signature-qualified `Name` (#152, #154)
 - **Cold-start npm bootstrap** - the launcher keeps the MCP handshake responsive while the native binary downloads. Restart the client session to launch the real server. CLI flags (`--help`, `--init`, `--version`) download and then spawn in the same process. Examples use `@uworx/code-memory@latest` (#145, #153)
 
