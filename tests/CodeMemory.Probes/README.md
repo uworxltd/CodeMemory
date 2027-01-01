@@ -91,21 +91,24 @@ Notes:
   per candidate row before cosine similarity (extra work, smaller memory footprint).
 - The probe references `CodeMemory.Mcp` (genuinely needed) and uses reflection to access the
   internal store/generator types so no product API/InternalsVisibleTo change is required.
-- Observed results (this machine, Windows 11, .NET 11.0.1, Release, 458 chunks / 12 queries):
+- Observed results (this machine, Windows 11, .NET 11.0.1, Release, 459 chunks / 12 queries, after no-filter search materialization fix):
 
   | Metric | float | BFloat16 | Delta |
   |---|---:|---:|---:|
-  | Packed embedding memory | 2.68 MB | 1.34 MB | -50.0% |
+  | Packed embedding memory | 2.69 MB | 1.34 MB | -50.0% |
   | Buffer capacity | 3.00 MB | 1.50 MB | -50.0% |
-  | Upsert median | 5.09 ms (90k rec/s) | 15.64 ms (29k rec/s) | +207.4% |
-  | Search median (12 q) | 109.61 ms (109 q/s) | 51.34 ms (234 q/s) | -53.2% |
-  | Get/materialize median | 2.61 ms (176k rec/s) | 2.30 ms (199k rec/s) | -11.8% |
+  | Upsert median | 6.51 ms (70k rec/s) | 33.20 ms (14k rec/s) | +409.8% |
+  | Search median end-to-end (12 q) | 41.08 ms (292 q/s) | 73.03 ms (164 q/s) | +77.8% |
+  | Pure scan median (cosine only) | 2.98 ms (4030 q/s) | 10.11 ms (1187 q/s) | +239.3% |
+  | Get/materialize median | 4.51 ms (102k rec/s) | 4.19 ms (110k rec/s) | -7.2% |
+  | Search alloc/run | 1.55 MB | 1.55 MB | ~same |
   | Top-k overlap | 10/10 avg | 10/10 avg | same |
-  | Score delta | baseline | max 0.000198 / mean 0.000053 | negligible |
+  | Score delta | baseline | max 0.000269 / mean 0.000056 | negligible |
 
-  Takeaway: BFloat16 halves embedding buffer memory with negligible ranking/score drift on this
-  corpus. Upsert is slower (per-element narrow). Search was faster on this run despite the widen
-  step (likely cache/variance effects) - treat as machine/corpus-specific; re-run to confirm.
+  Takeaway: BFloat16 halves embedding buffer memory with negligible ranking/score drift. Raw cosine
+  scan is slower for BFloat16 (widen step), and end-to-end search reflects that once allocation noise
+  is removed. The no-filter search path now materializes only top-k winners (search alloc dropped from
+  ~61 MB/run to ~1.55 MB/run for this workload). Treat timings as machine/corpus-specific; re-run to confirm.
 
 ## Files
 
