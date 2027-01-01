@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace CodeMemory.Probes;
 
@@ -283,6 +284,21 @@ internal static class VectorStoreFloatVsBFloat16Probe
         var totalQueries = queries.Count;
         Console.WriteLine($"  search:  median {searchMedian:F2} ms / {totalQueries} queries  ({totalQueries / (searchMedian / 1000.0):F0} q/s)  min {searchSamples.Min():F2}  max {searchSamples.Max():F2}  alloc/run ~{FormatBytes((long)Median(searchAlloc))}");
 
+        // Pure cosine scan over raw buffer (no record materialization) - isolates widen-vs-float cost.
+        var scanSamples = new List<double>();
+        var buffer = GetBuffer(store, "chunks");
+        for (var i = 0; i < WarmupIterations; i++)
+            _ = PureScan<T>(buffer, stats.Dimension, stats.LiveSlots, queries);
+        for (var i = 0; i < MeasuredIterations; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            _ = PureScan<T>(buffer, stats.Dimension, stats.LiveSlots, queries);
+            sw.Stop();
+            scanSamples.Add(sw.Elapsed.TotalMilliseconds);
+        }
+        var scanMedian = Median(scanSamples);
+        Console.WriteLine($"  scan:    median {scanMedian:F2} ms / {totalQueries} queries  ({totalQueries / (scanMedian / 1000.0):F0} q/s)  min {scanSamples.Min():F2}  max {scanSamples.Max():F2}  (raw cosine, no materialization)");
+
         // Materialize/Get
         var getSamples = new List<double>();
         var getAlloc = new List<long>();
@@ -323,6 +339,7 @@ internal static class VectorStoreFloatVsBFloat16Probe
             BufferBytes: bufferBytes,
             UpsertMedianMs: upsertMedian,
             SearchMedianMs: searchMedian,
+            ScanMedianMs: scanMedian,
             GetMedianMs: getMedian,
             UpsertAllocBytes: (long)Median(upsertAlloc),
             SearchAllocBytes: (long)Median(searchAlloc),
@@ -406,13 +423,77 @@ internal static class VectorStoreFloatVsBFloat16Probe
         return (dim, slots, buf.Length);
     }
 
+    static Array GetBuffer(VectorStore store, string collection)
+    {
+        var t = store.GetType();
+        return (Array)t.GetMethod("EmbeddingBuffer", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.Invoke(store, [collection])!;
+    }
+
+    static double PureScan<T>(Array buffer, int dim, int liveSlots, List<QueryCase> queries)
+        where T : struct, IBinaryFloatingPointIeee754<T>
+    {
+        var typed = (T[])buffer;
+        Span<float> widened = stackalloc float[dim <= 2048 ? dim : 0];
+        float[]? rented = null;
+        if (typeof(T) != typeof(float) && dim > 2048)
+        {
+            rented = System.Buffers.ArrayPool<float>.Shared.Rent(dim);
+            widened = rented.AsSpan(0, dim);
+        }
+
+        double checksum = 0;
+        try
+        {
+            foreach (var q in queries)
+            {
+                double best = double.NegativeInfinity;
+                for (var slot = 0; slot < liveSlots; slot++)
+                {
+                    var row = new ReadOnlySpan<T>(typed, slot * dim, dim);
+                    double score;
+                    if (typeof(T) == typeof(float))
+                    {
+                        score = System.Numerics.Tensors.TensorPrimitives.CosineSimilarity(q.Vector.Span, MemoryMarshal.Cast<T, float>(row));
+                    }
+                    else if (typeof(T) == typeof(BFloat16))
+                    {
+                        WidenBf16(MemoryMarshal.Cast<T, BFloat16>(row), widened);
+                        score = System.Numerics.Tensors.TensorPrimitives.CosineSimilarity(q.Vector.Span, widened);
+                    }
+                    else
+                    {
+                        for (var i = 0; i < row.Length; i++) widened[i] = float.CreateTruncating(row[i]);
+                        score = System.Numerics.Tensors.TensorPrimitives.CosineSimilarity(q.Vector.Span, widened);
+                    }
+
+                    if (score > best) best = score;
+                }
+                checksum += best;
+            }
+        }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<float>.Shared.Return(rented);
+        }
+
+        return checksum;
+    }
+
+    static void WidenBf16(ReadOnlySpan<BFloat16> source, Span<float> dest)
+    {
+        var bits = MemoryMarshal.Cast<BFloat16, ushort>(source);
+        for (var i = 0; i < bits.Length; i++)
+            dest[i] = BitConverter.UInt32BitsToSingle((uint)bits[i] << 16);
+    }
+
     static void PrintComparison(CaseResult @float, CaseResult bf16)
     {
         Console.WriteLine("=== A/B comparison (BFloat16 vs float) ===");
         PrintRatio("Packed embedding memory", bf16.PackedBytes, @float.PackedBytes, smallerIsBetter: true, unit: "bytes");
         PrintRatio("Buffer capacity memory", bf16.BufferBytes, @float.BufferBytes, smallerIsBetter: true, unit: "bytes");
         PrintRatio("Upsert median", bf16.UpsertMedianMs, @float.UpsertMedianMs, smallerIsBetter: true, unit: "ms");
-        PrintRatio("Search median", bf16.SearchMedianMs, @float.SearchMedianMs, smallerIsBetter: true, unit: "ms");
+        PrintRatio("Search median (end-to-end)", bf16.SearchMedianMs, @float.SearchMedianMs, smallerIsBetter: true, unit: "ms");
+        PrintRatio("Pure scan median (cosine)", bf16.ScanMedianMs, @float.ScanMedianMs, smallerIsBetter: true, unit: "ms");
         PrintRatio("Get/materialize median", bf16.GetMedianMs, @float.GetMedianMs, smallerIsBetter: true, unit: "ms");
         PrintRatio("Upsert alloc/run", bf16.UpsertAllocBytes, @float.UpsertAllocBytes, smallerIsBetter: true, unit: "bytes");
         PrintRatio("Search alloc/run", bf16.SearchAllocBytes, @float.SearchAllocBytes, smallerIsBetter: true, unit: "bytes");
@@ -526,6 +607,7 @@ internal static class VectorStoreFloatVsBFloat16Probe
         long BufferBytes,
         double UpsertMedianMs,
         double SearchMedianMs,
+        double ScanMedianMs,
         double GetMedianMs,
         long UpsertAllocBytes,
         long SearchAllocBytes,
