@@ -19,6 +19,7 @@ internal class Program
         return mode switch
         {
             "tree-sitter" => TreeSitterGrammarProbe.Run(),
+            "float-vs-bf16" => VectorStoreFloatVsBFloat16Probe.Run(args),
             "all" => TreeSitterGrammarProbe.Run(),
             _ => Usage()
         };
@@ -29,7 +30,8 @@ internal class Program
         Console.WriteLine("Usage: dotnet run --project tests/CodeMemory.Probes -- [probe]");
         Console.WriteLine();
         Console.WriteLine("Available probes:");
-        Console.WriteLine("  tree-sitter    Dump Java/TypeScript/C++ parse trees and name-qualification chains");
+        Console.WriteLine("  tree-sitter      Dump Java/TypeScript/C++ parse trees and name-qualification chains");
+        Console.WriteLine("  float-vs-bf16    A/B benchmark InMemoryVectorStore<float> vs <BFloat16> (memory/latency/alloc/quality)");
         return 1;
     }
 }

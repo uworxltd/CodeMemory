@@ -8,19 +8,23 @@ entirely. Mirrors the probe pattern used in `Nivara` (`tests/Nivara.SimdProbe`).
 ## Build & Run
 
 ```bash
-dotnet run --project tests/CodeMemory.Probes            # all probes
-dotnet run --project tests/CodeMemory.Probes -- tree-sitter   # one probe
+dotnet run --project tests/CodeMemory.Probes                        # all probes (excludes timing-sensitive probes)
+dotnet run --project tests/CodeMemory.Probes -- tree-sitter          # one probe
+dotnet run -c Release --project tests/CodeMemory.Probes -- float-vs-bf16  # perf A/B (Release!)
 ```
 
-Run from the repo root. The project references only the packages a probe needs
-(currently `TreeSitter.DotNet` — deliberately **not** the `CodeMemory` library,
-so building it never contends with a running MCP server's locked DLLs, and probe
-output is fast to build).
+Run from the repo root. Most probes reference only small packages (e.g.
+`TreeSitter.DotNet`) and not the `CodeMemory` library. The `float-vs-bf16`
+probe is an exception: it references `CodeMemory.Mcp` to exercise the real
+`InMemoryVectorStore<T>` and n-gram embedding generator, so building it may
+rebuild `CodeMemory.Mcp`. On Windows that can contend with a running MCP
+server's locked DLLs — run it when the server is not locking outputs (do not
+force-kill the server; restart/resume the harness if needed).
 
 ## Adding a probe
 
 1. Create `internal static class <Name>Probe { public static int Run() }` at the
-   project root.
+   project root (or `Run(string[] args)` when args are needed).
 2. Register it in `Program.cs` (add a `"<name>" => <Name>Probe.Run()` case to the
    switch, and a line in `Usage()`).
 3. Document what it measures and the last observed results in this README.
@@ -59,7 +63,38 @@ Observed on `TreeSitter.DotNet` 1.3.0 (see probe output for the full trees):
   `'./relative/module'` cannot be expanded to index FullNames without module
   resolution ⇒ TS imports add no qualifier; same-file/uniqueness rules only.
 
+### `float-vs-bf16` — InMemoryVectorStore float vs BFloat16 A/B
+
+Manual, explicit-only (timing-sensitive; not in `all`). Measures the
+memory/latency/alloc/precision tradeoff of `InMemoryVectorStore<float>` vs
+`InMemoryVectorStore<BFloat16>` (issue #22) using the real store and the real
+deterministic n-gram embedding generator.
+
+What it does:
+- Builds a realistic corpus from this repo's source/text files (line-window chunks),
+  embedded with `NgramEmbeddingGenerator` + `NormalizingEmbeddingGenerator` (1536-dim,
+  L2-normalized, deterministic — same as production).
+- Loads identical `ChunkRecord` data into both store variants.
+- Runs a fixed literal-term query harness against both (n-gram-friendly codebase terms).
+- Reports: embedding buffer memory (packed + actual capacity), upsert/search/get median
+  latency + alloc/run, and BFloat16 precision hit (top-k overlap + mean/max abs score delta).
+
+Run (Release matters):
+
+```bash
+dotnet run -c Release --project tests/CodeMemory.Probes -- float-vs-bf16 [repoRoot] [maxChunks]
+```
+
+Notes:
+- `BFloat16` stores embeddings at 2 bytes/element vs 4 bytes for `float` (~50% smaller buffer).
+- `float` search/materialize reads the stored float span directly; `BFloat16` widens to float
+  per candidate row before cosine similarity (extra work, smaller memory footprint).
+- The probe references `CodeMemory.Mcp` (genuinely needed) and uses reflection to access the
+  internal store/generator types so no product API/InternalsVisibleTo change is required.
+- Observed results: _(fill in after running on the target machine; results are hardware-dependent)._
+
 ## Files
 
-- `Program.cs` — CLI dispatch (`tree-sitter` / `all`).
+- `Program.cs` — CLI dispatch (`tree-sitter` / `float-vs-bf16` / `all`).
 - `TreeSitterGrammarProbe.cs` — the grammar-shape dumper.
+- `VectorStoreFloatVsBFloat16Probe.cs` — float vs BFloat16 in-memory vector store A/B probe.

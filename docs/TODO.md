@@ -61,7 +61,7 @@ internal static class VectorStoreFloatVsBFloat16Probe
 - Add `ProjectReference` to `..\..\src\CodeMemory.Mcp\CodeMemory.Mcp.csproj` (genuinely needed for real store + `NgramEmbeddingGenerator` + `NormalizingEmbeddingGenerator` + `ChunkRecord` transitively). Exception to the usual "no library reference" rule; note build-contention caveat.
 
 ### 5. `src/CodeMemory.Mcp/CodeMemory.Mcp.csproj`
-- Add `<InternalsVisibleTo Include="CodeMemory.Probes" />` (same pattern as `CodeMemory.Tests`) so the probe can construct `InMemoryVectorStore<float/BFloat16>` and read internal `EmbeddingBuffer`/`EmbeddingDimension`/`LiveEmbeddingSlots` for exact memory figures. No public API surface change.
+- ~~Add `<InternalsVisibleTo Include="CodeMemory.Probes" />`~~ **Deviated (G1 decision, trivial blast radius):** no product-code change. The probe references `CodeMemory.Mcp` and uses reflection to construct the internal store/generator types and read internal buffer/slot counters. This avoids rebuilding `CodeMemory.Mcp` (which would contend with the running MCP server's locked DLLs on Windows) and keeps the change probe-only.
 
 ## Non-goals / decisions
 
@@ -80,10 +80,10 @@ internal static class VectorStoreFloatVsBFloat16Probe
 ## Blast radius
 
 - `tests/CodeMemory.Probes/*` (new probe + dispatch + README + csproj ref) — isolated manual probe project; not built by `dotnet test` / CI (no NUnit SDK, `IsTestProject=false`).
-- `src/CodeMemory.Mcp/CodeMemory.Mcp.csproj` — adds one `InternalsVisibleTo` entry; no runtime/code behavior change, no packaging/API change.
+- `src/CodeMemory.Mcp/*` — **no changes** (deviation from original plan: no `InternalsVisibleTo` added; probe uses reflection to avoid rebuilding the running server's project).
 - No changes to `src/CodeMemory/*`, no changes to store/runtime logic, no changes to indexing/search behavior.
 
-Risk: building the probe builds `CodeMemory.Mcp`; on Windows a running MCP server may lock loaded DLLs and cause copy failures. Mitigation: do not kill the server; run/build the probe when outputs are not locked (or ask human to restart/resume harness). Probe is manual only.
+Risk: building the probe references `CodeMemory.Mcp`. If `CodeMemory.Mcp` is already built/up-to-date it should not rebuild; but any forced rebuild would contend with a running MCP server's locked DLLs on Windows. Mitigation: no product source changes, so rebuild should not be required; do not kill the server.
 
 ## Verification
 
@@ -103,4 +103,6 @@ Risk: building the probe builds `CodeMemory.Mcp`; on Windows a running MCP serve
 ## GitHub issues log
 
 - [ ] #22 — Probe: measure InMemoryVectorStore float vs BFloat16 (memory/perf/quality A/B) (this plan)
+
+
 
