@@ -783,8 +783,103 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
         var skip = options?.Skip ?? 0;
         T[] snapshot;
         int dim;
-        List<(TRecord Record, int Slot)> candidates;
 
+        if (filterFunc is null)
+        {
+            List<(TKey Key, int Slot)> candidates;
+            lock (sync)
+            {
+                if (RecordLayout<TRecord>.Vector is null || dimension == 0 || queryVector.Length == 0 || queryVector.Length != dimension)
+                    return [];
+
+                publishedGeneration = bufferGeneration;
+                snapshot = buffer;
+                dim = dimension;
+                candidates = new List<(TKey Key, int Slot)>(records.Count);
+                foreach (var (key, row) in records)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (row.EmbeddingSlot < 0)
+                        continue;
+
+                    candidates.Add((key, row.EmbeddingSlot));
+                }
+            }
+
+            var scored = new List<(TKey Key, double Score)>(candidates.Count);
+            const int stackWidenDimensions = 1536;
+            if (typeof(T) == typeof(float))
+                scoreSlots(default);
+            else if (dim <= stackWidenDimensions)
+                scoreSlots(stackalloc float[dim]);
+            else
+            {
+                var rented = ArrayPool<float>.Shared.Rent(dim);
+                try
+                {
+                    scoreSlots(rented.AsSpan(0, dim));
+                }
+                finally
+                {
+                    ArrayPool<float>.Shared.Return(rented);
+                }
+            }
+
+            scored.Sort((a, b) => b.Score.CompareTo(a.Score));
+
+            var results = new List<VectorSearchResult<TRecord>>();
+            lock (sync)
+            {
+                foreach (var (key, score) in scored)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (skip > 0)
+                    {
+                        skip--;
+                        continue;
+                    }
+
+                    if (!records.TryGetValue(key, out var row))
+                        continue;
+
+                    results.Add(new VectorSearchResult<TRecord>(materialize(key, row), score));
+                    if (results.Count >= top)
+                        break;
+                }
+            }
+
+            return results;
+
+            void scoreSlots(Span<float> widened)
+            {
+                foreach (var (key, slot) in candidates)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var row = snapshot.AsSpan(slot * dim, dim);
+                    double score;
+                    if (typeof(T) == typeof(float))
+                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, MemoryMarshal.Cast<T, float>(row));
+                    else if (typeof(T) == typeof(BFloat16))
+                    {
+                        BFloat16Bits.Widen(MemoryMarshal.Cast<T, BFloat16>(row), widened);
+                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
+                    }
+                    else
+                    {
+                        for (var i = 0; i < row.Length; i++)
+                            widened[i] = float.CreateTruncating(row[i]);
+                        score = TensorPrimitives.CosineSimilarity(queryVector.Span, widened);
+                    }
+
+                    if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
+                        continue;
+
+                    scored.Add((key, score));
+                }
+            }
+        }
+
+        List<(TRecord Record, int Slot)> filteredCandidates;
         lock (sync)
         {
             if (RecordLayout<TRecord>.Vector is null || dimension == 0 || queryVector.Length == 0 || queryVector.Length != dimension)
@@ -793,7 +888,7 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
             publishedGeneration = bufferGeneration;
             snapshot = buffer;
             dim = dimension;
-            candidates = [];
+            filteredCandidates = [];
             foreach (var (key, row) in records)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -801,18 +896,18 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                     continue;
 
                 var record = materialize(key, row);
-                if (filterFunc is not null && !filterFunc(record))
+                if (!filterFunc(record))
                     continue;
 
-                candidates.Add((record, row.EmbeddingSlot));
+                filteredCandidates.Add((record, row.EmbeddingSlot));
             }
         }
 
-        var scored = new List<(TRecord Record, double Score)>();
-        const int stackWidenDimensions = 1536;
+        var scoredFiltered = new List<(TRecord Record, double Score)>();
+        const int stackWidenDimensionsFiltered = 1536;
         if (typeof(T) == typeof(float))
             scoreRows(default);
-        else if (dim <= stackWidenDimensions)
+        else if (dim <= stackWidenDimensionsFiltered)
             scoreRows(stackalloc float[dim]);
         else
         {
@@ -827,12 +922,12 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
             }
         }
 
-        scored.Sort((a, b) => b.Score.CompareTo(a.Score));
-        return take(scored, skip, top, cancellationToken);
+        scoredFiltered.Sort((a, b) => b.Score.CompareTo(a.Score));
+        return take(scoredFiltered, skip, top, cancellationToken);
 
         void scoreRows(Span<float> widened)
         {
-            foreach (var (record, slot) in candidates)
+            foreach (var (record, slot) in filteredCandidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var row = snapshot.AsSpan(slot * dim, dim);
@@ -854,7 +949,7 @@ file sealed class InMemoryVectorStoreCollection<TKey, TRecord, T> : VectorStoreC
                 if (double.IsNaN(score) || (scoreThreshold.HasValue && score < scoreThreshold.Value))
                     continue;
 
-                scored.Add((record, score));
+                scoredFiltered.Add((record, score));
             }
         }
     }
